@@ -1,0 +1,2929 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>عارض ملفات القص .CUT وقياس الأبعاد</title>
+<meta name="description" content="عرض ماركر القص (.CUT) وقياس الأبعاد وفحص Gap & Overlap">
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="48x48" href="icons/favicon-48.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CUT Viewer">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel-2: #0b1220;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --ok: #22c55e;
+    --danger: #ef4444;
+    --open: #f97316;
+    --measure: #fbbf24;
+    --piece: #34d399;
+    --piece-sel: #f43f5e;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Arial, sans-serif;
+  }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100dvh;
+    position: relative;
+  }
+
+  /* الشريط العلوي */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    z-index: 20;
+    flex-shrink: 0;
+  }
+
+  .file-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .file-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .file-meta {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: transform 0.1s ease, background 0.15s ease;
+  }
+
+  .btn:active {
+    transform: scale(0.95);
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #082f49;
+    border-color: transparent;
+  }
+
+  .btn-danger {
+    background: rgba(239, 68, 68, 0.15);
+    border-color: rgba(239, 68, 68, 0.6);
+    color: #fecaca;
+  }
+
+  .btn-active {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .lang-select {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 6px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    outline: none;
+    cursor: pointer;
+  }
+
+  /* منطقة الرسم */
+  .viewport {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    background: var(--bg);
+    touch-action: none;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+
+  /* الشارات العائمة فوق الكانفس */
+  .hud {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    left: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .chip {
+    pointer-events: auto;
+    background: rgba(15, 23, 42, 0.88);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 11px;
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chip.clickable {
+    cursor: pointer;
+  }
+
+  .chip.ok {
+    background: rgba(20, 83, 45, 0.85);
+    border-color: rgba(34, 197, 94, 0.7);
+    color: #bbf7d0;
+  }
+
+  .chip.danger {
+    background: rgba(127, 29, 29, 0.9);
+    border-color: rgba(239, 68, 68, 0.85);
+    color: #fecaca;
+  }
+
+  .chip.open {
+    background: rgba(124, 45, 18, 0.9);
+    border-color: rgba(249, 115, 22, 0.85);
+    color: #ffedd5;
+  }
+
+  .chip.warn {
+    background: rgba(120, 53, 15, 0.88);
+    border-color: rgba(251, 191, 36, 0.75);
+    color: #fef3c7;
+  }
+
+  .zoom-fab {
+    position: absolute;
+    left: 10px;
+    bottom: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    z-index: 12;
+  }
+
+  .fab-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: rgba(30, 41, 59, 0.92);
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .fab-btn:active {
+    transform: scale(0.92);
+  }
+
+  /* بانر القياس */
+  .measure-banner {
+    position: absolute;
+    bottom: 12px;
+    right: 10px;
+    left: 60px;
+    background: rgba(15, 23, 42, 0.95);
+    border: 1px solid var(--measure);
+    border-radius: 12px;
+    padding: 8px 12px;
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    z-index: 14;
+    font-size: 12px;
+  }
+
+  .measure-banner.show {
+    display: flex;
+  }
+
+  .measure-vals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .measure-vals b {
+    color: var(--measure);
+  }
+
+  /* شريط الأدوات السفلي */
+  .bottombar {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 3px;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    z-index: 20;
+    flex-shrink: 0;
+  }
+
+  .tool-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    border-radius: 10px;
+    padding: 6px 2px;
+    font-size: 10px;
+    font-weight: 600;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .tool-btn .ico {
+    font-size: 15px;
+    line-height: 1;
+  }
+
+  .tool-btn.active {
+    background: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.55);
+    color: var(--accent);
+  }
+
+  .tool-btn.measure-on {
+    background: rgba(251, 191, 36, 0.16);
+    border-color: rgba(251, 191, 36, 0.65);
+    color: var(--measure);
+  }
+
+  .tool-btn.overlap-on {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.65);
+    color: #fca5a5;
+  }
+
+  /* النوافذ المنبثقة */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.72);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+    z-index: 50;
+  }
+
+  .modal-backdrop.show {
+    display: flex;
+  }
+
+  .modal {
+    width: 100%;
+    max-width: 580px;
+    max-height: 86dvh;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-bottom: none;
+    border-radius: 18px 18px 0 0;
+    padding: 14px 14px calc(18px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  @media (min-width: 640px) {
+    .modal-backdrop {
+      align-items: center;
+      padding: 16px;
+    }
+    .modal {
+      border-bottom: 1px solid var(--border);
+      border-radius: 18px;
+    }
+  }
+
+  .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+  }
+
+  .modal-title {
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .card {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .field-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+  }
+
+  .field-row small {
+    display: block;
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  select, input[type="number"] {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 7px 9px;
+    font-size: 13px;
+    outline: none;
+    user-select: text;
+  }
+
+  select:focus, input[type="number"]:focus {
+    border-color: var(--accent);
+  }
+
+  .preset-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .list-box {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    max-height: 290px;
+    overflow-y: auto;
+  }
+
+  .list-item {
+    background: rgba(15, 23, 42, 0.7);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 9px 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 12px;
+  }
+
+  .list-item.danger {
+    background: rgba(127, 29, 29, 0.28);
+    border-color: rgba(239, 68, 68, 0.55);
+  }
+
+  .list-item.open {
+    background: rgba(124, 45, 18, 0.28);
+    border-color: rgba(249, 115, 22, 0.6);
+  }
+
+  .list-item.closed {
+    background: rgba(20, 83, 45, 0.22);
+    border-color: rgba(34, 197, 94, 0.45);
+  }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .stat-card {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 11px;
+    font-size: 12px;
+  }
+
+  .stat-card b {
+    display: block;
+    font-size: 15px;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .toast {
+    position: fixed;
+    top: 64px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-10px);
+    background: rgba(15, 23, 42, 0.96);
+    border: 1px solid var(--accent);
+    color: var(--text);
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    z-index: 100;
+    white-space: nowrap;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  input[type="file"] {
+    display: none;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- الشريط العلوي -->
+  <header class="topbar">
+    <div class="file-info">
+      <div class="file-name" id="fileName">عارض ملفات القص .CUT</div>
+      <div class="file-meta" id="fileMeta">جارٍ التحميل...</div>
+    </div>
+    <div class="top-actions">
+      <select class="lang-select" id="langSelectTop" title="Language">
+        <option value="ar">AR</option>
+        <option value="en">EN</option>
+        <option value="zh-CN">中文</option>
+      </select>
+      <button class="btn" id="btnFit">ملاءمة</button>
+      <button class="btn" id="btnExportPdf" title="PDF Report">📄 PDF</button>
+      <button class="btn" id="btnInstall" style="display:none;" title="Install as app">📲 تثبيت</button>
+      <label class="btn btn-primary" for="fileInput" id="lblOpenFile">📂 فتح</label>
+      <input type="file" id="fileInput" accept=".cut,.txt,.nc,*/*">
+    </div>
+  </header>
+
+  <!-- منطقة الكانفس -->
+  <main class="viewport" id="viewport">
+    <canvas id="cadCanvas"></canvas>
+
+    <!-- الشارات العلوية -->
+    <div class="hud">
+      <div class="chip" id="bboxChip"><span id="bboxLabel">الأبعاد:</span> <strong id="bboxText">—</strong></div>
+      <div class="chip ok clickable" id="piecesStatusChip">
+        <span id="closedCountChip">مغلق: 0</span> • <span id="openCountChip">مفتوح: 0</span>
+      </div>
+      <div class="chip clickable" id="overlapChip">🔍 فحص Gap & Overlap</div>
+      <div class="chip" id="mirrorChip" style="display:none;">Mirror: <strong id="mirrorChipText">—</strong></div>
+      <div class="chip" id="scaleChip" style="display:none;">Scale: <strong id="scaleChipText">100% × 100%</strong></div>
+      <div class="chip warn" id="modeChip" style="display:none;">وضع القياس: اضغط على نقطتين</div>
+      <div class="chip" id="pieceChip" style="display:none;"><span id="pieceLabel">القطعة:</span> <strong id="pieceChipText">—</strong></div>
+    </div>
+
+    <!-- أزرار التكبير -->
+    <div class="zoom-fab">
+      <button class="fab-btn" id="btnZoomIn" aria-label="Zoom In">+</button>
+      <button class="fab-btn" id="btnZoomOut" aria-label="Zoom Out">−</button>
+    </div>
+
+    <!-- بانر القياس -->
+    <div class="measure-banner" id="measureBanner">
+      <div class="measure-vals" id="measureVals">—</div>
+      <button class="btn btn-danger" id="btnClearMeasure" style="padding:5px 9px;font-size:11px;">مسح</button>
+    </div>
+  </main>
+
+  <!-- شريط الأدوات السفلي -->
+  <nav class="bottombar">
+    <button class="tool-btn" id="toolMeasure">
+      <span class="ico">📏</span>
+      <span id="lblToolMeasure">قياس</span>
+    </button>
+    <button class="tool-btn" id="toolNotches">
+      <span class="ico">📐</span>
+      <span id="lblToolNotches">Notches</span>
+    </button>
+    <button class="tool-btn" id="toolOverlap">
+      <span class="ico">🔍</span>
+      <span id="lblToolOverlap">الفحص</span>
+    </button>
+    <button class="tool-btn active" id="toolBBox">
+      <span class="ico">⬜</span>
+      <span id="lblToolBBox">الأبعاد</span>
+    </button>
+    <button class="tool-btn active" id="toolGrid">
+      <span class="ico">＃</span>
+      <span id="lblToolGrid">الشبكة</span>
+    </button>
+    <button class="tool-btn active" id="toolLabels">
+      <span class="ico">🏷️</span>
+      <span id="lblToolLabels">الأرقام</span>
+    </button>
+    <button class="tool-btn" id="toolSettings">
+      <span class="ico">⚙️</span>
+      <span id="lblToolSettings">الضبط</span>
+    </button>
+  </nav>
+</div>
+
+<!-- نافذة تقرير Gap & Overlap -->
+<div class="modal-backdrop" id="overlapModal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="overlapModalTitle">تقرير Gap & Overlap</div>
+      <div style="display:flex;gap:6px;">
+        <button class="btn btn-primary" id="btnRerunAnalysis">إعادة الفحص</button>
+        <button class="btn" data-close="overlapModal" id="btnCloseOverlap">إغلاق</button>
+      </div>
+    </div>
+    <div class="stat-grid" id="gapOverlapStats"></div>
+    <div id="overlapSectionTitle" style="font-size:12px;font-weight:700;color:#fca5a5;"></div>
+    <div class="list-box" id="overlapList"></div>
+    <div id="gapSectionTitle" style="font-size:12px;font-weight:700;color:#7dd3fc;"></div>
+    <div class="list-box" id="gapList"></div>
+  </div>
+</div>
+
+<!-- نافذة تقرير القطع المفتوحة والمغلقة -->
+<div class="modal-backdrop" id="piecesModal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="piecesModalTitle">القطع المفتوحة والمغلقة</div>
+      <button class="btn" data-close="piecesModal" id="btnClosePieces">إغلاق</button>
+    </div>
+    <div class="stat-grid" id="piecesModalStats"></div>
+    <div class="list-box" id="piecesModalList"></div>
+  </div>
+</div>
+
+<!-- نافذة الضبط -->
+<div class="modal-backdrop" id="settingsModal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="settingsModalTitle">الضبط: Scale والوحدات وعكس المحاور</div>
+      <button class="btn" data-close="settingsModal" id="btnCloseSettings">إغلاق</button>
+    </div>
+
+    <!-- اللغة -->
+    <div class="card">
+      <div class="field-row">
+        <div>
+          <strong id="lblLangSetting">اللغة</strong>
+          <small id="lblLangSub">العربية / 简体中文 / English</small>
+        </div>
+        <select id="langSelectModal">
+          <option value="ar">العربية</option>
+          <option value="en">English</option>
+          <option value="zh-CN">简体中文</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- عكس المحاور Mirror -->
+    <div class="card">
+      <strong id="lblMirrorTitle" style="font-size:13px;">عكس محاور الماركر (Mirror)</strong>
+      <div class="preset-grid">
+        <button class="btn" id="btnMirrorX">Mirror X</button>
+        <button class="btn" id="btnMirrorXY">Mirror X & Y</button>
+        <button class="btn" id="btnMirrorReset">إعادة ضبط</button>
+      </div>
+    </div>
+
+    <!-- وحدات العرض والمصدر -->
+    <div class="card">
+      <div class="field-row">
+        <div>
+          <strong id="lblDisplayUnit">وحدة العرض والقياس</strong>
+          <small id="lblDisplayUnitSub">تتحدث الأبعاد والقياسات لحظياً</small>
+        </div>
+        <select id="displayUnitSelect">
+          <option value="mm">mm</option>
+          <option value="cm">cm</option>
+          <option value="m">m</option>
+          <option value="in">in</option>
+          <option value="yd">yd</option>
+        </select>
+      </div>
+      <div class="field-row">
+        <div>
+          <strong id="lblSourceUnit">وحدة إحداثيات الملف</strong>
+          <small id="lblSourceUnitSub">دقة التصدير الخاصة بالماكينة</small>
+        </div>
+        <select id="sourceUnitSelect">
+          <option value="0.1mm">0.1 mm (Gerber/ISO)</option>
+          <option value="1mm">1 mm</option>
+          <option value="0.01in">0.01 in</option>
+          <option value="1in">1 in</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Scale الماركر -->
+    <div class="card">
+      <div class="field-row">
+        <strong id="lblScaleTitle">مقياس الماركر (Scale %)</strong>
+        <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="lockRatioCheck" checked>
+          <span id="lblLockRatio">ربط النسبة</span>
+        </label>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div>
+          <small style="color:var(--muted);display:block;margin-bottom:4px;">Scale X (%)</small>
+          <input type="number" id="scaleXInput" step="0.1" min="1" max="1000" value="100" style="width:100%;">
+        </div>
+        <div>
+          <small style="color:var(--muted);display:block;margin-bottom:4px;">Scale Y (%)</small>
+          <input type="number" id="scaleYInput" step="0.1" min="1" max="1000" value="100" style="width:100%;">
+        </div>
+      </div>
+      <div class="preset-grid">
+        <button class="btn" data-scale="95">95%</button>
+        <button class="btn" data-scale="98">98%</button>
+        <button class="btn" data-scale="100">100%</button>
+        <button class="btn" data-scale="102">102%</button>
+        <button class="btn" data-scale="105">105%</button>
+        <button class="btn" data-scale="110">110%</button>
+      </div>
+      <div id="scaleCompare" style="font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums;text-align:center;"></div>
+    </div>
+
+    <!-- خيارات إضافية -->
+    <div class="card">
+      <div class="field-row">
+        <div>
+          <strong id="lblShowNotchDims">إظهار أبعاد النوتش (mm)</strong>
+          <small id="lblShowNotchDimsSub">النوتش نفسه ظاهر دائماً</small>
+        </div>
+        <input type="checkbox" id="showNotchDimsCheck">
+      </div>
+      <div class="field-row">
+        <div>
+          <strong id="lblSnap">جذب تلقائي للنقاط (Snap)</strong>
+          <small id="lblSnapSub">يلتقط أقرب زاوية عند القياس</small>
+        </div>
+        <input type="checkbox" id="snapCheck" checked>
+      </div>
+      <div class="field-row">
+        <div>
+          <strong id="lblFlipY">عكس محور Y للعرض</strong>
+          <small id="lblFlipYSub">مناسب لمعظم ماكينات القص</small>
+        </div>
+        <input type="checkbox" id="flipYCheck" checked>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- إشعار Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ===== عينة مدمجة: N1/N2 متداخلين، N3/N4 بينهما مسافة Gap، N5 قطعة مفتوحة =====
+  const SAMPLE_CUT = [
+    'H1*G71*M70*D2*M15*M20*SAMPLE-MARKER-CUT*M15*D2*',
+    'N1*M15*D2*X500Y500*M14*X2800Y500*X2800Y1450*M19*X2740Y1450*M15*D2*X2800Y1450*M14*X2800Y2400*X500Y2400*X500Y500*M15*D2*',
+    'N2*M15*D2*X2500Y900*M14*X4900Y900*X5200Y1800*X4900Y2700*M19*X4840Y2700*M15*D2*X4900Y2700*M14*X2500Y2700*X2500Y900*M15*D2*',
+    'N3*M15*D2*X500Y3000*M14*X3500Y3000*X3500Y4300*M19*X3440Y4300*M15*D2*X3500Y4300*M14*X500Y4300*X500Y3000*M15*D2*',
+    'N4*M15*D2*X3850Y3000*M14*X5900Y3000*X5900Y4300*X3850Y4300*X3850Y3000*M15*D2*',
+    'N5*M15*D2*X6300Y500*M14*X7900Y500*X7900Y2200*X6300Y2200*X6300Y950*M15*D2*',
+    'M0*'
+  ].join('');
+
+  // ===== القاموس متعدد اللغات =====
+  const I18N = {
+    ar: {
+      dir: 'rtl',
+      appTitle: 'عارض ملفات القص .CUT',
+      fit: 'ملاءمة',
+      openFile: '📂 فتح',
+      exportPdfBtn: '📄 PDF',
+      bboxLabel: 'الأبعاد:',
+      pieceLabel: 'القطعة:',
+      modeMeasure: 'وضع القياس: اضغط على نقطتين',
+      clear: 'مسح',
+      toolMeasure: 'قياس',
+      toolNotches: 'Notches',
+      toolOverlap: 'الفحص',
+      toolBBox: 'الأبعاد',
+      toolGrid: 'الشبكة',
+      toolLabels: 'الأرقام',
+      toolSettings: 'الضبط',
+      closedLbl: 'مغلق',
+      openLbl: 'مفتوح',
+      statusClosed: 'مغلقة',
+      statusOpen: 'مفتوحة',
+      runCheck: '🔍 فحص Gap & Overlap',
+      recheckNeeded: '🔍 تغيرت البيانات — أعد الفحص',
+      analyzing: 'جارٍ فحص Gap & Overlap...',
+      noOverlap: '✓ لا يوجد تداخل',
+      overlapFound: 'تداخل',
+      minGapLbl: 'أقل مسافة (Min Gap)',
+      maxOverlapLbl: 'أكبر تداخل (Max Overlap)',
+      overlapModalTitle: 'تقرير فحص Gap & Overlap (بالمليمتر)',
+      rerunBtn: 'إعادة الفحص',
+      closeBtn: 'إغلاق',
+      overlapSecTitle: 'حالات التداخل المكتشفة:',
+      gapSecTitle: 'أقل مسافة لكل قطعة (Nearest Neighbor):',
+      noOverlapMsg: 'لا يوجد تداخل بين أي قطعتين.',
+      piecesModalTitle: 'القطع المفتوحة والمغلقة',
+      settingsModalTitle: 'الضبط: اللغة و Scale وعكس المحاور',
+      langSetting: 'اللغة',
+      langSub: 'العربية / 简体中文 / English',
+      mirrorTitle: 'عكس محاور الماركر (Mirror)',
+      mirrorReset: 'إعادة ضبط',
+      displayUnit: 'وحدة العرض والقياس',
+      displayUnitSub: 'تتحدث الأبعاد والقياسات لحظياً',
+      sourceUnit: 'وحدة إحداثيات الملف',
+      sourceUnitSub: 'دقة التصدير الخاصة بالماكينة',
+      scaleTitle: 'مقياس الماركر (Scale %)',
+      lockRatio: 'ربط النسبة',
+      showNotchDims: 'إظهار أبعاد النوتش (mm)',
+      showNotchDimsSub: 'النوتش نفسه ظاهر دائماً',
+      snap: 'جذب تلقائي للنقاط (Snap)',
+      snapSub: 'يلتقط أقرب زاوية عند القياس',
+      flipY: 'عكس محور Y للعرض',
+      flipYSub: 'مناسب لمعظم ماكينات القص',
+      zoomBtn: 'تركيز',
+      distLbl: 'المسافة',
+      pt1Hint: 'تم اختيار النقطة 1 — اضغط على النقطة 2',
+      toastInvalid: 'لم يتم العثور على مسارات X/Y صالحة في الملف',
+      toastLoaded: 'تم تحميل {n} قطعة',
+      toastNotchOn: 'تم إظهار أبعاد النوتش (mm)',
+      toastNotchOff: 'تم إخفاء أبعاد النوتش',
+      toastMirrorX: 'تم عكس الماركر حول محور X',
+      toastMirrorXY: 'تم عكس الماركر حول محوري X و Y',
+      toastMirrorReset: 'تمت إعادة ضبط المحاور',
+      toastCheckDone: 'اكتمل الفحص بنجاح',
+      toastCheckCleared: 'تم إلغاء الفحص — الماركر الأصلي',
+      pdfTitle: 'تقرير فحص ماركر القص (.CUT)',
+      pdfDate: 'تاريخ التقرير',
+      pdfFile: 'اسم الملف',
+      pdfDims: 'الأبعاد الكلية',
+      pdfScale: 'المقياس (Scale)',
+      pdfMirror: 'عكس المحاور',
+      pdfTotalPieces: 'إجمالي القطع',
+      pdfNotches: 'إجمالي النوتشات',
+      pdfOverlapStatus: 'حالة التداخل والـ Gap',
+      pdfNotRun: 'لم يتم تشغيل الفحص بعد',
+      pdfTablePiece: 'القطعة',
+      pdfTableStatus: 'الحالة',
+      pdfTableSize: 'الأبعاد',
+      pdfTableNotches: 'النوتش',
+      pdfRights: 'جميع الحقوق محفوظة © Eng Ibrahim Youssef',
+      pdfPrintBtn: 'طباعة / حفظ كـ PDF'
+    },
+    'zh-CN': {
+      dir: 'ltr',
+      appTitle: '.CUT 排料图查看器',
+      fit: '适应',
+      openFile: '📂 打开',
+      exportPdfBtn: '📄 PDF',
+      bboxLabel: '尺寸:',
+      pieceLabel: '裁片:',
+      modeMeasure: '测量模式：点击两个点',
+      clear: '清除',
+      toolMeasure: '测量',
+      toolNotches: 'Notches',
+      toolOverlap: '检测',
+      toolBBox: '尺寸',
+      toolGrid: '网格',
+      toolLabels: '编号',
+      toolSettings: '设置',
+      closedLbl: '闭合',
+      openLbl: '开放',
+      statusClosed: '闭合',
+      statusOpen: '开放',
+      runCheck: '🔍 检测 Gap & Overlap',
+      recheckNeeded: '🔍 数据已变 — 重新检测',
+      analyzing: '正在检测间隙与重叠...',
+      noOverlap: '✓ 无重叠',
+      overlapFound: '重叠',
+      minGapLbl: '最小间隙 (Min Gap)',
+      maxOverlapLbl: '最大重叠 (Max Overlap)',
+      overlapModalTitle: '间隙与重叠报告 (mm)',
+      rerunBtn: '重新检测',
+      closeBtn: '关闭',
+      overlapSecTitle: '检测到的重叠:',
+      gapSecTitle: '每片最小间隙 (最近邻):',
+      noOverlapMsg: '未发现裁片重叠。',
+      piecesModalTitle: '开放与闭合裁片',
+      settingsModalTitle: '设置：语言 / 缩放 / 镜像',
+      langSetting: '语言',
+      langSub: 'العربية / 简体中文 / English',
+      mirrorTitle: '排料图轴镜像 (Mirror)',
+      mirrorReset: '重置',
+      displayUnit: '显示单位',
+      displayUnitSub: '所有尺寸实时更新',
+      sourceUnit: '文件坐标单位',
+      sourceUnitSub: '裁床导出精度',
+      scaleTitle: '缩放比例 (Scale %)',
+      lockRatio: '锁定比例',
+      showNotchDims: '显示刀口尺寸 (mm)',
+      showNotchDimsSub: '刀口本身始终可见',
+      snap: '自动吸附端点 (Snap)',
+      snapSub: '测量时吸附最近顶点',
+      flipY: '翻转 Y 轴显示',
+      flipYSub: '适用于大多数裁床',
+      zoomBtn: '定位',
+      distLbl: '距离',
+      pt1Hint: '已选择第 1 点 — 请点击第 2 点',
+      toastInvalid: '未在文件中找到有效的 X/Y 路径',
+      toastLoaded: '已加载 {n} 个裁片',
+      toastNotchOn: '已显示刀口尺寸 (mm)',
+      toastNotchOff: '已隐藏刀口尺寸',
+      toastMirrorX: '已沿 X 轴镜像',
+      toastMirrorXY: '已沿 X 与 Y 轴镜像',
+      toastMirrorReset: '已重置镜像',
+      toastCheckDone: '检测完成',
+      toastCheckCleared: '已取消检测 — 显示原始排料图',
+      pdfTitle: '排料图 (.CUT) 检测报告',
+      pdfDate: '报告日期',
+      pdfFile: '文件名',
+      pdfDims: '总尺寸',
+      pdfScale: '缩放 (Scale)',
+      pdfMirror: '轴镜像',
+      pdfTotalPieces: '总裁片数',
+      pdfNotches: '总刀口数',
+      pdfOverlapStatus: '间隙与重叠状态',
+      pdfNotRun: '尚未运行检测',
+      pdfTablePiece: '裁片',
+      pdfTableStatus: '状态',
+      pdfTableSize: '尺寸',
+      pdfTableNotches: '刀口',
+      pdfRights: '版权所有 © Eng Ibrahim Youssef',
+      pdfPrintBtn: '打印 / 另存为 PDF'
+    },
+    en: {
+      dir: 'ltr',
+      appTitle: '.CUT Marker Viewer',
+      fit: 'Fit',
+      openFile: '📂 Open',
+      exportPdfBtn: '📄 PDF',
+      bboxLabel: 'Size:',
+      pieceLabel: 'Piece:',
+      modeMeasure: 'Measure mode: tap two points',
+      clear: 'Clear',
+      toolMeasure: 'Measure',
+      toolNotches: 'Notches',
+      toolOverlap: 'Check',
+      toolBBox: 'Bounds',
+      toolGrid: 'Grid',
+      toolLabels: 'Labels',
+      toolSettings: 'Settings',
+      closedLbl: 'Closed',
+      openLbl: 'Open',
+      statusClosed: 'Closed',
+      statusOpen: 'Open',
+      runCheck: '🔍 Run Gap & Overlap',
+      recheckNeeded: '🔍 Changed — Re-check',
+      analyzing: 'Checking Gap & Overlap...',
+      noOverlap: '✓ No Overlaps',
+      overlapFound: 'Overlap',
+      minGapLbl: 'Min Gap',
+      maxOverlapLbl: 'Max Overlap',
+      overlapModalTitle: 'Gap & Overlap Report (mm)',
+      rerunBtn: 'Re-run',
+      closeBtn: 'Close',
+      overlapSecTitle: 'Detected Overlaps:',
+      gapSecTitle: 'Min Gap per Piece (Nearest Neighbor):',
+      noOverlapMsg: 'No overlapping pieces detected.',
+      piecesModalTitle: 'Open & Closed Pieces',
+      settingsModalTitle: 'Settings: Language, Scale & Mirror',
+      langSetting: 'Language',
+      langSub: 'العربية / 简体中文 / English',
+      mirrorTitle: 'Marker Axis Mirror',
+      mirrorReset: 'Reset',
+      displayUnit: 'Display Unit',
+      displayUnitSub: 'Updates dimensions instantly',
+      sourceUnit: 'File Coordinate Unit',
+      sourceUnitSub: 'Machine export resolution',
+      scaleTitle: 'Marker Scale (%)',
+      lockRatio: 'Lock Ratio',
+      showNotchDims: 'Show Notch Dimensions (mm)',
+      showNotchDimsSub: 'Notches always stay visible',
+      snap: 'Auto Snap to Vertices',
+      snapSub: 'Snaps to nearest corner',
+      flipY: 'Flip Y Axis',
+      flipYSub: 'Standard for most cutters',
+      zoomBtn: 'Focus',
+      distLbl: 'Dist',
+      pt1Hint: 'Point 1 selected — tap Point 2',
+      toastInvalid: 'No valid X/Y paths found in file',
+      toastLoaded: 'Loaded {n} pieces',
+      toastNotchOn: 'Notch dimensions shown (mm)',
+      toastNotchOff: 'Notch dimensions hidden',
+      toastMirrorX: 'Mirrored across X axis',
+      toastMirrorXY: 'Mirrored across X & Y axes',
+      toastMirrorReset: 'Mirror reset',
+      toastCheckDone: 'Analysis complete',
+      toastCheckCleared: 'Check cleared — original marker view',
+      pdfTitle: 'Marker (.CUT) Inspection Report',
+      pdfDate: 'Report Date',
+      pdfFile: 'File Name',
+      pdfDims: 'Overall Dimensions',
+      pdfScale: 'Scale',
+      pdfMirror: 'Axis Mirror',
+      pdfTotalPieces: 'Total Pieces',
+      pdfNotches: 'Total Notches',
+      pdfOverlapStatus: 'Gap & Overlap Status',
+      pdfNotRun: 'Check not run yet',
+      pdfTablePiece: 'Piece',
+      pdfTableStatus: 'Status',
+      pdfTableSize: 'Dimensions',
+      pdfTableNotches: 'Notches',
+      pdfRights: 'All Rights Reserved © Eng Ibrahim Youssef',
+      pdfPrintBtn: 'Print / Save as PDF'
+    }
+  };
+
+  // ===== عناصر DOM =====
+  const canvas = document.getElementById('cadCanvas');
+  const ctx = canvas.getContext('2d');
+  const viewport = document.getElementById('viewport');
+  const fileInput = document.getElementById('fileInput');
+  const fileNameEl = document.getElementById('fileName');
+  const fileMetaEl = document.getElementById('fileMeta');
+  const bboxChip = document.getElementById('bboxChip');
+  const bboxText = document.getElementById('bboxText');
+  const closedCountChip = document.getElementById('closedCountChip');
+  const openCountChip = document.getElementById('openCountChip');
+  const overlapChip = document.getElementById('overlapChip');
+  const mirrorChip = document.getElementById('mirrorChip');
+  const mirrorChipText = document.getElementById('mirrorChipText');
+  const scaleChip = document.getElementById('scaleChip');
+  const scaleChipText = document.getElementById('scaleChipText');
+  const modeChip = document.getElementById('modeChip');
+  const pieceChip = document.getElementById('pieceChip');
+  const pieceChipText = document.getElementById('pieceChipText');
+  const measureBanner = document.getElementById('measureBanner');
+  const measureVals = document.getElementById('measureVals');
+  const toastEl = document.getElementById('toast');
+
+  const UNIT_TO_MM = { mm: 1, cm: 10, m: 1000, in: 25.4, yd: 914.4 };
+  const UNIT_DEC = { mm: 1, cm: 2, m: 3, in: 2, yd: 3 };
+  const SOURCE_TO_MM = { '0.1mm': 0.1, '1mm': 1, '0.01in': 0.254, '1in': 25.4 };
+
+  // ===== حالة التطبيق =====
+  const state = {
+    lang: 'ar',
+    fileName: 'SAMPLE-MARKER-CUT',
+    pieces: [],
+    allVertices: [],
+    bbox: null,
+    displayUnit: 'cm',
+    sourceUnit: '0.1mm',
+    scaleX: 1,
+    scaleY: 1,
+    lockRatio: true,
+    mirrorX: false,
+    mirrorY: false,
+    flipY: true,
+    snapEnabled: true,
+    showGrid: true,
+    showLabels: true,
+    showBBox: true,
+    showNotchDims: false,
+    measureMode: false,
+    measurePts: [],
+    snapTarget: null,
+    selectedPieceId: null,
+    cam: { x: 0, y: 0, zoom: 1 },
+    // فحص عند الطلب فقط
+    analysisState: 'idle', // 'idle' | 'dirty' | 'running' | 'done'
+    overlaps: [],
+    overlapIds: new Set(),
+    minGapGlobal: null,
+    maxOverlapGlobal: null,
+    pieceMinGaps: []
+  };
+
+  function t(key) {
+    return (I18N[state.lang] && I18N[state.lang][key]) || I18N.ar[key] || key;
+  }
+
+  // تحميل التفضيلات المحفوظة بأمان
+  try {
+    const saved = JSON.parse(localStorage.getItem('cut_viewer_v4') || '{}');
+    if (saved.lang && I18N[saved.lang]) state.lang = saved.lang;
+    if (saved.displayUnit && UNIT_TO_MM[saved.displayUnit]) state.displayUnit = saved.displayUnit;
+    if (saved.sourceUnit && SOURCE_TO_MM[saved.sourceUnit]) state.sourceUnit = saved.sourceUnit;
+    if (Number.isFinite(saved.scaleX) && saved.scaleX > 0) state.scaleX = saved.scaleX;
+    if (Number.isFinite(saved.scaleY) && saved.scaleY > 0) state.scaleY = saved.scaleY;
+    if (typeof saved.lockRatio === 'boolean') state.lockRatio = saved.lockRatio;
+    if (typeof saved.flipY === 'boolean') state.flipY = saved.flipY;
+    if (typeof saved.snapEnabled === 'boolean') state.snapEnabled = saved.snapEnabled;
+  } catch (e) {}
+
+  function savePrefs() {
+    try {
+      localStorage.setItem('cut_viewer_v4', JSON.stringify({
+        lang: state.lang,
+        displayUnit: state.displayUnit,
+        sourceUnit: state.sourceUnit,
+        scaleX: state.scaleX,
+        scaleY: state.scaleY,
+        lockRatio: state.lockRatio,
+        flipY: state.flipY,
+        snapEnabled: state.snapEnabled
+      }));
+    } catch (e) {}
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2300);
+  }
+
+  function rawToMM(val, axis) {
+    const base = val * (SOURCE_TO_MM[state.sourceUnit] || 0.1);
+    if (axis === 'x') return base * state.scaleX;
+    if (axis === 'y') return base * state.scaleY;
+    return base;
+  }
+
+  function fmtMM(mm, unit) {
+    const u = unit || state.displayUnit;
+    const dec = UNIT_DEC[u] ?? 2;
+    return (mm / (UNIT_TO_MM[u] || 1)).toFixed(dec) + ' ' + u;
+  }
+
+  function fmtExactMM(mm) {
+    return (Number.isFinite(mm) ? mm : 0).toFixed(2) + ' mm';
+  }
+
+  function fmtRaw(val, axis) {
+    return fmtMM(rawToMM(val, axis));
+  }
+
+  // ===== تطبيق اللغة =====
+  function applyLanguage() {
+    const dict = I18N[state.lang] || I18N.ar;
+    document.documentElement.lang = state.lang;
+    document.documentElement.dir = dict.dir;
+    document.getElementById('langSelectTop').value = state.lang;
+    document.getElementById('langSelectModal').value = state.lang;
+
+    document.getElementById('btnFit').textContent = dict.fit;
+    document.getElementById('btnExportPdf').textContent = dict.exportPdfBtn;
+    document.getElementById('lblOpenFile').textContent = dict.openFile;
+    document.getElementById('bboxLabel').textContent = dict.bboxLabel;
+    document.getElementById('pieceLabel').textContent = dict.pieceLabel;
+    modeChip.textContent = dict.modeMeasure;
+    document.getElementById('btnClearMeasure').textContent = dict.clear;
+
+    document.getElementById('lblToolMeasure').textContent = dict.toolMeasure;
+    document.getElementById('lblToolNotches').textContent = dict.toolNotches;
+    document.getElementById('lblToolOverlap').textContent = dict.toolOverlap;
+    document.getElementById('lblToolBBox').textContent = dict.toolBBox;
+    document.getElementById('lblToolGrid').textContent = dict.toolGrid;
+    document.getElementById('lblToolLabels').textContent = dict.toolLabels;
+    document.getElementById('lblToolSettings').textContent = dict.toolSettings;
+
+    document.getElementById('overlapModalTitle').textContent = dict.overlapModalTitle;
+    document.getElementById('btnRerunAnalysis').textContent = dict.rerunBtn;
+    document.getElementById('btnCloseOverlap').textContent = dict.closeBtn;
+    document.getElementById('piecesModalTitle').textContent = dict.piecesModalTitle;
+    document.getElementById('btnClosePieces').textContent = dict.closeBtn;
+    document.getElementById('settingsModalTitle').textContent = dict.settingsModalTitle;
+    document.getElementById('btnCloseSettings').textContent = dict.closeBtn;
+
+    document.getElementById('lblLangSetting').textContent = dict.langSetting;
+    document.getElementById('lblLangSub').textContent = dict.langSub;
+    document.getElementById('lblMirrorTitle').textContent = dict.mirrorTitle;
+    document.getElementById('btnMirrorReset').textContent = dict.mirrorReset;
+    document.getElementById('lblDisplayUnit').textContent = dict.displayUnit;
+    document.getElementById('lblDisplayUnitSub').textContent = dict.displayUnitSub;
+    document.getElementById('lblSourceUnit').textContent = dict.sourceUnit;
+    document.getElementById('lblSourceUnitSub').textContent = dict.sourceUnitSub;
+    document.getElementById('lblScaleTitle').textContent = dict.scaleTitle;
+    document.getElementById('lblLockRatio').textContent = dict.lockRatio;
+    document.getElementById('lblShowNotchDims').textContent = dict.showNotchDims;
+    document.getElementById('lblShowNotchDimsSub').textContent = dict.showNotchDimsSub;
+    document.getElementById('lblSnap').textContent = dict.snap;
+    document.getElementById('lblSnapSub').textContent = dict.snapSub;
+    document.getElementById('lblFlipY').textContent = dict.flipY;
+    document.getElementById('lblFlipYSub').textContent = dict.flipYSub;
+
+    updateUIStats();
+    updateOverlapChip();
+    updateMeasureBanner();
+    scheduleDraw();
+  }
+
+  // ===== محلل ملفات .CUT =====
+  function parseCut(text) {
+    const tokens = String(text || '')
+      .replace(/\r?\n/g, '*')
+      .split('*')
+      .map(t => t.trim())
+      .filter(Boolean);
+
+    const pieces = [];
+    let current = null;
+    let currentSeg = null;
+    let knifeDown = false;
+    let inNotch = false;
+    let notchStart = null;
+    let lastX = 0, lastY = 0;
+    let seq = 1;
+
+    function ensurePiece(name) {
+      if (!current) {
+        current = {
+          id: seq,
+          name: name || ('N' + seq),
+          segments: [],
+          notches: [],
+          bbox: null,
+          isClosed: true,
+          openStart: null,
+          openEnd: null
+        };
+        seq++;
+        pieces.push(current);
+      }
+    }
+
+    function finalizeSeg() {
+      if (current && currentSeg && currentSeg.length > 1) {
+        current.segments.push(currentSeg);
+      }
+      currentSeg = null;
+    }
+
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok === 'M0' || tok === 'M30') {
+        finalizeSeg();
+        break;
+      }
+
+      if (/^N\d+/i.test(tok)) {
+        finalizeSeg();
+        knifeDown = false;
+        inNotch = false;
+        notchStart = null;
+        current = {
+          id: seq,
+          name: tok.toUpperCase(),
+          segments: [],
+          notches: [],
+          bbox: null,
+          isClosed: true,
+          openStart: null,
+          openEnd: null
+        };
+        seq++;
+        pieces.push(current);
+        continue;
+      }
+
+      if (/^M14\b/i.test(tok)) {
+        ensurePiece();
+        inNotch = false;
+        notchStart = null;
+        knifeDown = true;
+        currentSeg = [{ x: lastX, y: lastY }];
+        continue;
+      }
+
+      if (/^M15\b/i.test(tok)) {
+        if (inNotch && notchStart) {
+          inNotch = false;
+          notchStart = null;
+        }
+        knifeDown = false;
+        finalizeSeg();
+        continue;
+      }
+
+      if (/^M19\b/i.test(tok)) {
+        ensurePiece();
+        inNotch = true;
+        notchStart = { x: lastX, y: lastY };
+        continue;
+      }
+
+      const xm = tok.match(/X(-?\d+(?:\.\d+)?)/i);
+      const ym = tok.match(/Y(-?\d+(?:\.\d+)?)/i);
+      if (xm || ym) {
+        const nx = xm ? parseFloat(xm[1]) : lastX;
+        const ny = ym ? parseFloat(ym[1]) : lastY;
+        if (Number.isFinite(nx) && Number.isFinite(ny)) {
+          if (inNotch && notchStart) {
+            current.notches.push({
+              x1: notchStart.x,
+              y1: notchStart.y,
+              x2: nx,
+              y2: ny
+            });
+            inNotch = false;
+            notchStart = null;
+            lastX = nx;
+            lastY = ny;
+            continue;
+          }
+          lastX = nx;
+          lastY = ny;
+          if (knifeDown) {
+            ensurePiece();
+            if (!currentSeg) currentSeg = [];
+            currentSeg.push({ x: lastX, y: lastY });
+          }
+        }
+      }
+    }
+    finalizeSeg();
+
+    const valid = [];
+    const allVertices = [];
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+
+    for (const p of pieces) {
+      if (p.segments.length === 0) continue;
+      let pMinX = Infinity, pMinY = Infinity, pMaxX = -Infinity, pMaxY = -Infinity;
+      for (const seg of p.segments) {
+        for (const pt of seg) {
+          if (pt.x < pMinX) pMinX = pt.x;
+          if (pt.y < pMinY) pMinY = pt.y;
+          if (pt.x > pMaxX) pMaxX = pt.x;
+          if (pt.y > pMaxY) pMaxY = pt.y;
+          allVertices.push({ x: pt.x, y: pt.y, pieceId: p.id });
+        }
+      }
+      if (!Number.isFinite(pMinX)) continue;
+      p.bbox = { minX: pMinX, minY: pMinY, maxX: pMaxX, maxY: pMaxY };
+
+      // دمج الأجزاء المتصلة (Stitching) لأن بعض ملفات .CUT تقسم المحيط المغلق عند أماكن النوتش
+      const chains = [];
+      const tol = 3.0;
+      for (const seg of p.segments) {
+        if (!seg || seg.length < 2) continue;
+        const pts = seg.slice();
+        let merged = false;
+        for (const ch of chains) {
+          const chEnd = ch[ch.length - 1];
+          const chStart = ch[0];
+          const segStart = pts[0];
+          const segEnd = pts[pts.length - 1];
+
+          if (Math.hypot(segStart.x - chEnd.x, segStart.y - chEnd.y) <= tol) {
+            ch.push(...pts.slice(1));
+            merged = true;
+            break;
+          } else if (Math.hypot(segEnd.x - chEnd.x, segEnd.y - chEnd.y) <= tol) {
+            ch.push(...pts.slice().reverse().slice(1));
+            merged = true;
+            break;
+          } else if (Math.hypot(segEnd.x - chStart.x, segEnd.y - chStart.y) <= tol) {
+            ch.unshift(...pts.slice(0, -1));
+            merged = true;
+            break;
+          } else if (Math.hypot(segStart.x - chStart.x, segStart.y - chStart.y) <= tol) {
+            ch.unshift(...pts.slice().reverse().slice(0, -1));
+            merged = true;
+            break;
+          }
+        }
+        if (!merged) chains.push(pts);
+      }
+
+      // دمج إضافي بين السلاسل نفسها إن كان هناك سلسلتان تتصلان ببعض
+      let didJoin = true;
+      while (didJoin) {
+        didJoin = false;
+        for (let a = 0; a < chains.length; a++) {
+          for (let b = a + 1; b < chains.length; b++) {
+            const cA = chains[a];
+            const cB = chains[b];
+            const aS = cA[0], aE = cA[cA.length - 1];
+            const bS = cB[0], bE = cB[cB.length - 1];
+            if (Math.hypot(bS.x - aE.x, bS.y - aE.y) <= tol) {
+              cA.push(...cB.slice(1));
+              chains.splice(b, 1);
+              didJoin = true;
+              break;
+            } else if (Math.hypot(bE.x - aE.x, bE.y - aE.y) <= tol) {
+              cA.push(...cB.slice().reverse().slice(1));
+              chains.splice(b, 1);
+              didJoin = true;
+              break;
+            } else if (Math.hypot(bE.x - aS.x, bE.y - aS.y) <= tol) {
+              cA.unshift(...cB.slice(0, -1));
+              chains.splice(b, 1);
+              didJoin = true;
+              break;
+            } else if (Math.hypot(bS.x - aS.x, bS.y - aS.y) <= tol) {
+              cA.unshift(...cB.slice().reverse().slice(0, -1));
+              chains.splice(b, 1);
+              didJoin = true;
+              break;
+            }
+          }
+          if (didJoin) break;
+        }
+      }
+
+      // فحص الإغلاق على أطول محيط مدمج للقطعة
+      let outerSeg = chains[0] || p.segments[0];
+      let maxSegLen = -1;
+      for (const ch of chains) {
+        let len = 0;
+        for (let k = 1; k < ch.length; k++) {
+          len += Math.hypot(ch[k].x - ch[k - 1].x, ch[k].y - ch[k - 1].y);
+        }
+        if (len > maxSegLen) {
+          maxSegLen = len;
+          outerSeg = ch;
+        }
+      }
+      const startPt = outerSeg[0];
+      const endPt = outerSeg[outerSeg.length - 1];
+      const closeGap = Math.hypot(endPt.x - startPt.x, endPt.y - startPt.y);
+      p.isClosed = closeGap <= tol;
+      p.outline = outerSeg;
+      p.openStart = p.isClosed ? null : { x: startPt.x, y: startPt.y };
+      p.openEnd = p.isClosed ? null : { x: endPt.x, y: endPt.y };
+
+      if (pMinX < minX) minX = pMinX;
+      if (pMinY < minY) minY = pMinY;
+      if (pMaxX > maxX) maxX = pMaxX;
+      if (pMaxY > maxY) maxY = pMaxY;
+      valid.push(p);
+    }
+
+    const bbox = Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+    return { pieces: valid, allVertices, bbox };
+  }
+
+  // ===== محرك فحص Gap & Overlap السريع (عند الطلب فقط) =====
+  function bboxMinDistMM(a, b) {
+    const dxRaw = Math.max(0, a.minX - b.maxX, b.minX - a.maxX);
+    const dyRaw = Math.max(0, a.minY - b.maxY, b.minY - a.maxY);
+    return Math.hypot(rawToMM(dxRaw, 'x'), rawToMM(dyRaw, 'y'));
+  }
+
+  function getPieceEdgesMM(piece) {
+    const edges = [];
+    for (const seg of piece.segments) {
+      let prevX = rawToMM(seg[0].x, 'x');
+      let prevY = rawToMM(seg[0].y, 'y');
+      for (let i = 1; i < seg.length; i++) {
+        const curX = rawToMM(seg[i].x, 'x');
+        const curY = rawToMM(seg[i].y, 'y');
+        if (Math.hypot(curX - prevX, curY - prevY) >= 0.05) {
+          edges.push({ x1: prevX, y1: prevY, x2: curX, y2: curY });
+          prevX = curX;
+          prevY = curY;
+        }
+      }
+    }
+    return edges;
+  }
+
+  function pointToSegDist(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    let t = lenSq > 1e-9 ? ((px - x1) * dx + (py - y1) * dy) / lenSq : 0;
+    t = Math.max(0, Math.min(1, t));
+    const cx = x1 + t * dx, cy = y1 + t * dy;
+    return { dist: Math.hypot(px - cx, py - cy), x: cx, y: cy };
+  }
+
+  function segIntersectMM(e1, e2) {
+    const d1x = e1.x2 - e1.x1, d1y = e1.y2 - e1.y1;
+    const d2x = e2.x2 - e2.x1, d2y = e2.y2 - e2.y1;
+    const denom = d1x * d2y - d1y * d2x;
+    if (Math.abs(denom) < 1e-9) return null;
+    const t = ((e2.x1 - e1.x1) * d2y - (e2.y1 - e1.y1) * d2x) / denom;
+    const u = ((e2.x1 - e1.x1) * d1y - (e2.y1 - e1.y1) * d1x) / denom;
+    const eps = 1e-4;
+    if (t > eps && t < 1 - eps && u > eps && u < 1 - eps) {
+      return { x: e1.x1 + t * d1x, y: e1.y1 + t * d1y };
+    }
+    return null;
+  }
+
+  function segToSegDist(e1, e2) {
+    const hit = segIntersectMM(e1, e2);
+    if (hit) return { dist: 0, p1: hit, p2: hit, hit: true };
+    const r1 = pointToSegDist(e1.x1, e1.y1, e2.x1, e2.y1, e2.x2, e2.y2);
+    const r2 = pointToSegDist(e1.x2, e1.y2, e2.x1, e2.y1, e2.x2, e2.y2);
+    const r3 = pointToSegDist(e2.x1, e2.y1, e1.x1, e1.y1, e1.x2, e1.y2);
+    const r4 = pointToSegDist(e2.x2, e2.y2, e1.x1, e1.y1, e1.x2, e1.y2);
+    let best = { dist: r1.dist, p1: { x: e1.x1, y: e1.y1 }, p2: { x: r1.x, y: r1.y }, hit: false };
+    if (r2.dist < best.dist) best = { dist: r2.dist, p1: { x: e1.x2, y: e1.y2 }, p2: { x: r2.x, y: r2.y }, hit: false };
+    if (r3.dist < best.dist) best = { dist: r3.dist, p1: { x: r3.x, y: r3.y }, p2: { x: e2.x1, y: e2.y1 }, hit: false };
+    if (r4.dist < best.dist) best = { dist: r4.dist, p1: { x: r4.x, y: r4.y }, p2: { x: e2.x2, y: e2.y2 }, hit: false };
+    return best;
+  }
+
+  // ===== قياس عمق التداخل الحقيقي (Penetration Depth) بالمليمتر =====
+  // يقيس أعمق نقطة من محيط قطعة داخل القطعة الثانية (والعكس) ويرجّع الأكبر،
+  // أي كم مم لازم تتحرك القطعة عشان التداخل يختفي في أعمق نقطة.
+  function polyPrep(pts) {
+    const P = [];
+    for (const p of pts) {
+      const l = P[P.length - 1];
+      if (!l || Math.hypot(p.x - l.x, p.y - l.y) > 1e-6) P.push({ x: p.x, y: p.y });
+    }
+    if (P.length > 1) {
+      const f = P[0], l = P[P.length - 1];
+      if (Math.hypot(f.x - l.x, f.y - l.y) <= 1e-6) P.pop();
+    }
+    const n = P.length;
+    const cum = new Float64Array(n + 1);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const a = P[i], b = P[(i + 1) % n];
+      cum[i + 1] = cum[i] + Math.hypot(b.x - a.x, b.y - a.y);
+      if (a.x < minX) minX = a.x;
+      if (a.y < minY) minY = a.y;
+      if (a.x > maxX) maxX = a.x;
+      if (a.y > maxY) maxY = a.y;
+    }
+    return { P, n, cum, len: cum[n], minX, minY, maxX, maxY };
+  }
+
+  function polyPointAt(poly, s) {
+    const L = poly.len;
+    s = ((s % L) + L) % L;
+    let lo = 0, hi = poly.n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (poly.cum[mid] <= s) lo = mid; else hi = mid - 1;
+    }
+    const a = poly.P[lo], b = poly.P[(lo + 1) % poly.n];
+    const segLen = poly.cum[lo + 1] - poly.cum[lo];
+    const t = segLen > 1e-12 ? (s - poly.cum[lo]) / segLen : 0;
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+  }
+
+  function polyContains(poly, x, y) {
+    if (x < poly.minX || x > poly.maxX || y < poly.minY || y > poly.maxY) return false;
+    const P = poly.P, n = poly.n;
+    let inside = false;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const a = P[i], b = P[j];
+      if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+    }
+    return inside;
+  }
+
+  function polyBoundaryDist(poly, x, y) {
+    const P = poly.P, n = poly.n;
+    let best = { dist: Infinity, x: 0, y: 0 };
+    for (let i = 0; i < n; i++) {
+      const a = P[i], b = P[(i + 1) % n];
+      const r = pointToSegDist(x, y, a.x, a.y, b.x, b.y);
+      if (r.dist < best.dist) best = r;
+    }
+    return best;
+  }
+
+  // أعمق نقطة من محيط A داخل B
+  function deepestInside(A, B) {
+    if (A.maxX < B.minX || B.maxX < A.minX || A.maxY < B.minY || B.maxY < A.minY) return null;
+    const evalAt = (s) => {
+      const pt = polyPointAt(A, s);
+      if (!polyContains(B, pt.x, pt.y)) return null;
+      const r = polyBoundaryDist(B, pt.x, pt.y);
+      return { depth: r.dist, p: pt, q: { x: r.x, y: r.y } };
+    };
+    const step = Math.max(0.5, A.len / 20000);
+    const cands = [];
+    const consider = (s) => {
+      const r = evalAt(s);
+      if (r) cands.push({ s, depth: r.depth });
+    };
+    for (let i = 0; i < A.n; i++) consider(A.cum[i]);
+    for (let s = 0; s < A.len; s += step) consider(s);
+    if (!cands.length) return null;
+
+    cands.sort((a, b) => b.depth - a.depth);
+    const picked = [];
+    for (const c of cands) {
+      if (picked.length >= 6) break;
+      if (picked.every(p => Math.abs(p.s - c.s) > 2 * step)) picked.push(c);
+    }
+
+    // تحسين الدقة حول أفضل المرشحين (دالة المسافة 1-Lipschitz فالخطأ بيصغر مع كل جولة)
+    let best = null;
+    for (const c of picked) {
+      let lo = c.s - step, hi = c.s + step;
+      let localBest = evalAt(c.s);
+      let localS = c.s;
+      for (let iter = 0; iter < 4; iter++) {
+        const N = 20;
+        let iterBestS = localS;
+        for (let k = 0; k <= N; k++) {
+          const s = lo + (hi - lo) * k / N;
+          const r = evalAt(s);
+          if (r && (!localBest || r.depth > localBest.depth)) {
+            localBest = r;
+            iterBestS = s;
+          }
+        }
+        localS = iterBestS;
+        const w = (hi - lo) / N;
+        lo = localS - w;
+        hi = localS + w;
+      }
+      if (localBest && (!best || localBest.depth > best.depth)) best = localBest;
+    }
+    return best;
+  }
+
+  // عمق التداخل بين محيطين (mm) — يرجع الأكبر من الاتجاهين
+  function penetrationBetween(polyA, polyB, nameA, nameB) {
+    const r1 = deepestInside(polyA, polyB);
+    const r2 = deepestInside(polyB, polyA);
+    let res = null;
+    if (r1) res = { depth: r1.depth, p: r1.p, q: r1.q, inName: nameA, intoName: nameB };
+    if (r2 && (!res || r2.depth > res.depth)) res = { depth: r2.depth, p: r2.p, q: r2.q, inName: nameB, intoName: nameA };
+    return res;
+  }
+
+  function runGapOverlapAnalysis(onComplete) {
+    if (state.pieces.length < 2) {
+      state.overlaps = [];
+      state.overlapIds = new Set();
+      state.minGapGlobal = null;
+      state.maxOverlapGlobal = null;
+      state.pieceMinGaps = [];
+      state.analysisState = 'done';
+      updateOverlapChip();
+      scheduleDraw();
+      if (onComplete) onComplete();
+      return;
+    }
+
+    state.analysisState = 'running';
+    showToast(t('analyzing'));
+
+    setTimeout(() => {
+      const ps = state.pieces;
+      const edgeCache = ps.map(getPieceEdgesMM);
+      const outlineCache = new Array(ps.length).fill(null);
+      const getOutlinePoly = (idx) => {
+        if (!outlineCache[idx]) {
+          const src = ps[idx].outline || (ps[idx].segments[0] || []);
+          outlineCache[idx] = polyPrep(src.map(pt => ({ x: rawToMM(pt.x, 'x'), y: rawToMM(pt.y, 'y') })));
+        }
+        return outlineCache[idx];
+      };
+      const mmToRaw = (pt) => ({
+        x: pt.x / ((SOURCE_TO_MM[state.sourceUnit] || 0.1) * state.scaleX),
+        y: pt.y / ((SOURCE_TO_MM[state.sourceUnit] || 0.1) * state.scaleY)
+      });
+      const overlaps = [];
+      const ovIds = new Set();
+      const nearestGap = ps.map(p => ({ name: p.name, id: p.id, distMM: Infinity, neighbor: '—', center: null }));
+      let minGapGlobal = null;
+      let maxOverlapGlobal = null;
+
+      for (let i = 0; i < ps.length; i++) {
+        const A = ps[i];
+        const eA = edgeCache[i];
+        for (let j = i + 1; j < ps.length; j++) {
+          const B = ps[j];
+          const boxDist = bboxMinDistMM(A.bbox, B.bbox);
+          // Pruning: تخطي الزوج إذا كان أبعد من أقل مسافة معروفة لكليهما وليس متداخلاً
+          if (boxDist > 0 && boxDist > nearestGap[i].distMM && boxDist > nearestGap[j].distMM && (!minGapGlobal || boxDist > minGapGlobal.distMM)) {
+            continue;
+          }
+
+          const eB = edgeCache[j];
+          let pairMinDist = Infinity;
+          let pairP1 = null, pairP2 = null;
+          let hitPts = [];
+
+          for (let a = 0; a < eA.length; a++) {
+            for (let b = 0; b < eB.length; b++) {
+              const res = segToSegDist(eA[a], eB[b]);
+              if (res.hit) {
+                hitPts.push(res.p1);
+                pairMinDist = 0;
+              } else if (res.dist < pairMinDist) {
+                pairMinDist = res.dist;
+                pairP1 = res.p1;
+                pairP2 = res.p2;
+              }
+            }
+          }
+
+          if (hitPts.length > 0) {
+            ovIds.add(A.id);
+            ovIds.add(B.id);
+            // عمق التداخل الحقيقي: أعمق نقطة من محيط قطعة داخل القطعة التانية (بالمم)
+            const pen = penetrationBetween(getOutlinePoly(i), getOutlinePoly(j), A.name, B.name);
+            const depthMM = pen ? pen.depth : 0;
+            let rawCenter, depthP1 = null, depthP2 = null;
+            if (pen) {
+              depthP1 = mmToRaw(pen.p);
+              depthP2 = mmToRaw(pen.q);
+              rawCenter = { x: (depthP1.x + depthP2.x) / 2, y: (depthP1.y + depthP2.y) / 2 };
+            } else {
+              const cxMM = hitPts.reduce((sum, pt) => sum + pt.x, 0) / hitPts.length;
+              const cyMM = hitPts.reduce((sum, pt) => sum + pt.y, 0) / hitPts.length;
+              rawCenter = mmToRaw({ x: cxMM, y: cyMM });
+            }
+            const ovObj = {
+              aName: A.name, bName: B.name, depthMM, hits: hitPts.length, center: rawCenter,
+              p1: depthP1, p2: depthP2,
+              inName: pen ? pen.inName : A.name, intoName: pen ? pen.intoName : B.name,
+              approx: !A.isClosed || !B.isClosed
+            };
+            overlaps.push(ovObj);
+            if (!maxOverlapGlobal || depthMM > maxOverlapGlobal.depthMM) {
+              maxOverlapGlobal = ovObj;
+            }
+          } else if (Number.isFinite(pairMinDist) && pairP1 && pairP2) {
+            const raw1 = {
+              x: pairP1.x / ((SOURCE_TO_MM[state.sourceUnit] || 0.1) * state.scaleX),
+              y: pairP1.y / ((SOURCE_TO_MM[state.sourceUnit] || 0.1) * state.scaleY)
+            };
+            const raw2 = {
+              x: pairP2.x / ((SOURCE_TO_MM[state.sourceUnit] || 0.1) * state.scaleX),
+              y: pairP2.y / ((SOURCE_TO_MM[state.sourceUnit] || 0.1) * state.scaleY)
+            };
+            const mid = { x: (raw1.x + raw2.x) / 2, y: (raw1.y + raw2.y) / 2 };
+
+            if (pairMinDist < nearestGap[i].distMM) {
+              nearestGap[i] = { name: A.name, id: A.id, distMM: pairMinDist, neighbor: B.name, center: mid };
+            }
+            if (pairMinDist < nearestGap[j].distMM) {
+              nearestGap[j] = { name: B.name, id: B.id, distMM: pairMinDist, neighbor: A.name, center: mid };
+            }
+            if (!minGapGlobal || pairMinDist < minGapGlobal.distMM) {
+              minGapGlobal = { aName: A.name, bName: B.name, distMM: pairMinDist, p1: raw1, p2: raw2, center: mid };
+            }
+          }
+        }
+      }
+
+      overlaps.sort((a, b) => b.depthMM - a.depthMM);
+      state.overlaps = overlaps;
+      state.overlapIds = ovIds;
+      state.minGapGlobal = minGapGlobal;
+      state.maxOverlapGlobal = maxOverlapGlobal;
+      state.pieceMinGaps = nearestGap.filter(g => Number.isFinite(g.distMM)).sort((a, b) => a.distMM - b.distMM);
+      state.analysisState = 'done';
+
+      updateOverlapChip();
+      scheduleDraw();
+      showToast(t('toastCheckDone'));
+      if (onComplete) onComplete();
+    }, 20);
+  }
+
+  // إلغاء نتيجة الفحص والرجوع لعرض الماركر الأصلي
+  function clearAnalysis() {
+    state.analysisState = 'idle';
+    state.overlaps = [];
+    state.overlapIds = new Set();
+    state.minGapGlobal = null;
+    state.maxOverlapGlobal = null;
+    state.pieceMinGaps = [];
+    document.getElementById('overlapModal').classList.remove('show');
+    updateOverlapChip();
+    scheduleDraw();
+    showToast(t('toastCheckCleared'));
+  }
+
+  function markAnalysisDirty() {
+    if (state.analysisState === 'done') {
+      state.analysisState = 'dirty';
+    }
+    state.overlaps = [];
+    state.overlapIds = new Set();
+    state.minGapGlobal = null;
+    state.maxOverlapGlobal = null;
+    state.pieceMinGaps = [];
+    updateOverlapChip();
+  }
+
+  // ===== تحميل النص =====
+  function loadCutText(text, name) {
+    const parsed = parseCut(text);
+    if (!parsed.bbox || parsed.pieces.length === 0) {
+      showToast(t('toastInvalid'));
+      return;
+    }
+    state.fileName = name || 'CUT';
+    state.pieces = parsed.pieces;
+    state.allVertices = parsed.allVertices;
+    state.bbox = parsed.bbox;
+    state.measurePts = [];
+    state.selectedPieceId = null;
+    state.analysisState = 'idle';
+    state.overlaps = [];
+    state.overlapIds = new Set();
+    state.minGapGlobal = null;
+    state.maxOverlapGlobal = null;
+    state.pieceMinGaps = [];
+    pieceChip.style.display = 'none';
+
+    fileNameEl.textContent = state.fileName;
+    updateUIStats();
+    updateOverlapChip();
+    fitToScreen();
+    updateMeasureBanner();
+    showToast(t('toastLoaded').replace('{n}', state.pieces.length));
+  }
+
+  // ===== تحديث الشارات =====
+  function updateOverlapChip() {
+    const toolOv = document.getElementById('toolOverlap');
+    if (state.analysisState === 'idle') {
+      overlapChip.className = 'chip clickable';
+      overlapChip.textContent = t('runCheck');
+      toolOv.classList.remove('overlap-on');
+    } else if (state.analysisState === 'dirty') {
+      overlapChip.className = 'chip warn clickable';
+      overlapChip.textContent = t('recheckNeeded');
+      toolOv.classList.remove('overlap-on');
+    } else if (state.overlaps.length > 0) {
+      overlapChip.className = 'chip danger clickable';
+      overlapChip.textContent = `⚠ ${t('overlapFound')} (${state.overlaps.length}) • Max: ${fmtExactMM(state.maxOverlapGlobal.depthMM)}`;
+      toolOv.classList.add('overlap-on');
+    } else {
+      overlapChip.className = 'chip ok clickable';
+      const gapTxt = state.minGapGlobal ? ` • Gap: ${fmtExactMM(state.minGapGlobal.distMM)}` : '';
+      overlapChip.textContent = `${t('noOverlap')}${gapTxt}`;
+      toolOv.classList.remove('overlap-on');
+    }
+  }
+
+  function updateUIStats() {
+    const openCount = state.pieces.filter(p => !p.isClosed).length;
+    const closedCount = state.pieces.length - openCount;
+    const notchCount = state.pieces.reduce((s, p) => s + p.notches.length, 0);
+
+    fileMetaEl.textContent = `${state.pieces.length} • ${t('closedLbl')}: ${closedCount} • ${t('openLbl')}: ${openCount} • Notches: ${notchCount}`;
+    closedCountChip.textContent = `${t('closedLbl')}: ${closedCount}`;
+    openCountChip.textContent = `${t('openLbl')}: ${openCount}`;
+    const pChip = document.getElementById('piecesStatusChip');
+    pChip.className = openCount > 0 ? 'chip open clickable' : 'chip ok clickable';
+
+    if (state.bbox && state.showBBox) {
+      const w = state.bbox.maxX - state.bbox.minX;
+      const h = state.bbox.maxY - state.bbox.minY;
+      bboxText.textContent = `${fmtRaw(w, 'x')} × ${fmtRaw(h, 'y')}`;
+      bboxChip.style.display = 'inline-flex';
+    } else {
+      bboxChip.style.display = 'none';
+    }
+
+    if (state.mirrorX || state.mirrorY) {
+      mirrorChipText.textContent = (state.mirrorX && state.mirrorY) ? 'X + Y' : 'X';
+      mirrorChip.style.display = 'inline-flex';
+    } else {
+      mirrorChip.style.display = 'none';
+    }
+
+    document.getElementById('btnMirrorX').classList.toggle('btn-active', state.mirrorX && !state.mirrorY);
+    document.getElementById('btnMirrorXY').classList.toggle('btn-active', state.mirrorX && state.mirrorY);
+
+    const sx = (state.scaleX * 100).toFixed(1).replace(/\.0$/, '');
+    const sy = (state.scaleY * 100).toFixed(1).replace(/\.0$/, '');
+    if (state.scaleX !== 1 || state.scaleY !== 1) {
+      scaleChipText.textContent = `${sx}% × ${sy}%`;
+      scaleChip.style.display = 'inline-flex';
+    } else {
+      scaleChip.style.display = 'none';
+    }
+
+    const cmp = document.getElementById('scaleCompare');
+    if (cmp && state.bbox) {
+      const w = state.bbox.maxX - state.bbox.minX;
+      const h = state.bbox.maxY - state.bbox.minY;
+      cmp.textContent = `${fmtRaw(w)} × ${fmtRaw(h)} → ${fmtRaw(w, 'x')} × ${fmtRaw(h, 'y')}`;
+    }
+
+    if (state.selectedPieceId != null) {
+      const p = state.pieces.find(x => x.id === state.selectedPieceId);
+      if (p) {
+        const pw = p.bbox.maxX - p.bbox.minX;
+        const ph = p.bbox.maxY - p.bbox.minY;
+        pieceChipText.textContent = `${p.name} (${fmtRaw(pw, 'x')} × ${fmtRaw(ph, 'y')})`;
+      }
+    }
+  }
+
+  // ===== التحويل بين إحداثيات العالم والشاشة مع Mirror =====
+  function getMirrorCenter() {
+    if (!state.bbox) return { x: 0, y: 0 };
+    return {
+      x: (state.bbox.minX + state.bbox.maxX) / 2,
+      y: (state.bbox.minY + state.bbox.maxY) / 2
+    };
+  }
+
+  function applyMirror(wx, wy) {
+    const c = getMirrorCenter();
+    return {
+      x: state.mirrorX ? (2 * c.x - wx) : wx,
+      y: state.mirrorY ? (2 * c.y - wy) : wy
+    };
+  }
+
+  function worldToScreen(wx, wy) {
+    const m = applyMirror(wx, wy);
+    const sy = state.flipY ? -m.y : m.y;
+    return {
+      x: (m.x - state.cam.x) * state.cam.zoom + canvas.clientWidth / 2,
+      y: (sy - state.cam.y) * state.cam.zoom + canvas.clientHeight / 2
+    };
+  }
+
+  function screenToWorld(sx, sy) {
+    const mx = (sx - canvas.clientWidth / 2) / state.cam.zoom + state.cam.x;
+    const myRaw = (sy - canvas.clientHeight / 2) / state.cam.zoom + state.cam.y;
+    const my = state.flipY ? -myRaw : myRaw;
+    return applyMirror(mx, my);
+  }
+
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = viewport.clientWidth || window.innerWidth;
+    const h = viewport.clientHeight || window.innerHeight;
+    canvas.width = Math.max(1, Math.floor(w * dpr));
+    canvas.height = Math.max(1, Math.floor(h * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+
+  function fitToScreen() {
+    if (!state.bbox) return;
+    const pad = 42;
+    const vw = Math.max(50, canvas.clientWidth - pad * 2);
+    const vh = Math.max(50, canvas.clientHeight - pad * 2);
+    const bw = Math.max(1, state.bbox.maxX - state.bbox.minX);
+    const bh = Math.max(1, state.bbox.maxY - state.bbox.minY);
+    state.cam.zoom = Math.min(vw / bw, vh / bh);
+    state.cam.x = (state.bbox.minX + state.bbox.maxX) / 2;
+    const cy = (state.bbox.minY + state.bbox.maxY) / 2;
+    state.cam.y = state.flipY ? -cy : cy;
+    scheduleDraw();
+  }
+
+  function focusOnPoint(wx, wy) {
+    const m = applyMirror(wx, wy);
+    state.cam.x = m.x;
+    state.cam.y = state.flipY ? -m.y : m.y;
+    if (state.bbox) {
+      const bw = Math.max(1, state.bbox.maxX - state.bbox.minX);
+      const targetZoom = Math.min(canvas.clientWidth, canvas.clientHeight) / (bw * 0.3);
+      state.cam.zoom = Math.max(state.cam.zoom, targetZoom);
+    }
+    scheduleDraw();
+  }
+
+  // ===== الرسم الخفيف 60fps =====
+  let rafId = null;
+  function scheduleDraw() {
+    if (rafId != null) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      draw();
+    });
+  }
+
+  function drawGrid() {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const rawPerPx = 1 / Math.max(state.cam.zoom, 1e-6);
+    const minStep = 44 * rawPerPx;
+    const pow10 = Math.pow(10, Math.floor(Math.log10(Math.max(minStep, 1e-6))));
+    let step = pow10;
+    if (minStep / pow10 > 5) step = pow10 * 10;
+    else if (minStep / pow10 > 2) step = pow10 * 5;
+    else if (minStep / pow10 > 1) step = pow10 * 2;
+
+    const tl = screenToWorld(0, 0);
+    const br = screenToWorld(w, h);
+    const xStart = Math.floor(Math.min(tl.x, br.x) / step) * step;
+    const xEnd = Math.ceil(Math.max(tl.x, br.x) / step) * step;
+    const yStart = Math.floor(Math.min(tl.y, br.y) / step) * step;
+    const yEnd = Math.ceil(Math.max(tl.y, br.y) / step) * step;
+
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+    ctx.lineWidth = 1;
+    for (let x = xStart; x <= xEnd; x += step) {
+      const sx = worldToScreen(x, 0).x;
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx, h);
+    }
+    for (let y = yStart; y <= yEnd; y += step) {
+      const sy = worldToScreen(0, y).y;
+      ctx.moveTo(0, sy);
+      ctx.lineTo(w, sy);
+    }
+    ctx.stroke();
+  }
+
+  function draw() {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    ctx.clearRect(0, 0, w, h);
+
+    if (state.showGrid) drawGrid();
+
+    if (state.bbox && state.showBBox) {
+      const p1 = worldToScreen(state.bbox.minX, state.bbox.minY);
+      const p2 = worldToScreen(state.bbox.maxX, state.bbox.maxY);
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(
+        Math.min(p1.x, p2.x),
+        Math.min(p1.y, p2.y),
+        Math.abs(p2.x - p1.x),
+        Math.abs(p2.y - p1.y)
+      );
+      ctx.restore();
+    }
+
+    // رسم القطع
+    for (const p of state.pieces) {
+      const isSel = p.id === state.selectedPieceId;
+      const isOv = state.analysisState === 'done' && state.overlapIds.has(p.id);
+      const isOpen = !p.isClosed;
+
+      ctx.beginPath();
+      for (const seg of p.segments) {
+        if (!seg.length) continue;
+        const p0 = worldToScreen(seg[0].x, seg[0].y);
+        ctx.moveTo(p0.x, p0.y);
+        for (let i = 1; i < seg.length; i++) {
+          const pi = worldToScreen(seg[i].x, seg[i].y);
+          ctx.lineTo(pi.x, pi.y);
+        }
+      }
+
+      if (isOv) {
+        ctx.strokeStyle = isSel ? '#fde047' : '#ef4444';
+        ctx.lineWidth = isSel ? 3.2 : 2.5;
+      } else if (isOpen) {
+        ctx.strokeStyle = isSel ? '#fde047' : '#f97316';
+        ctx.lineWidth = isSel ? 3.2 : 2.3;
+      } else {
+        ctx.strokeStyle = isSel ? '#f43f5e' : '#34d399';
+        ctx.lineWidth = isSel ? 2.6 : 1.7;
+      }
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // علامة واضحة على مكان الفتحة فقط للقطعة المفتوحة
+      if (isOpen && p.openStart && p.openEnd) {
+        const s1 = worldToScreen(p.openStart.x, p.openStart.y);
+        const s2 = worldToScreen(p.openEnd.x, p.openEnd.y);
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(249, 115, 22, 0.9)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(s1.x, s1.y);
+        ctx.lineTo(s2.x, s2.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        for (const pt of [s1, s2]) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(249, 115, 22, 0.25)';
+          ctx.fill();
+          ctx.strokeStyle = '#fb923c';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#fff7ed';
+          ctx.fill();
+        }
+
+        const mx = (s1.x + s2.x) / 2;
+        const my = (s1.y + s2.y) / 2;
+        ctx.beginPath();
+        ctx.arc(mx, my, 9, 0, Math.PI * 2);
+        ctx.fillStyle = '#ea580c';
+        ctx.fill();
+        ctx.strokeStyle = '#ffedd5';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('!', mx, my + 0.5);
+        ctx.restore();
+      }
+
+      // النوتشات (ظاهرة دائماً) والأبعاد بالـ mm عند التفعيل
+      if (p.notches.length > 0) {
+        for (const n of p.notches) {
+          const n1 = worldToScreen(n.x1, n.y1);
+          const n2 = worldToScreen(n.x2, n.y2);
+          ctx.beginPath();
+          ctx.moveTo(n1.x, n1.y);
+          ctx.lineTo(n2.x, n2.y);
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(n1.x, n1.y, 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fill();
+
+          if (state.showNotchDims) {
+            const lenMM = Math.hypot(rawToMM(n.x2 - n.x1, 'x'), rawToMM(n.y2 - n.y1, 'y'));
+            const label = fmtExactMM(lenMM);
+            const mx = (n1.x + n2.x) / 2;
+            const my = (n1.y + n2.y) / 2 - 11;
+            ctx.font = '700 10px sans-serif';
+            const tw = ctx.measureText(label).width + 8;
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctx.fillRect(mx - tw / 2, my - 8, tw, 16);
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(mx - tw / 2, my - 8, tw, 16);
+            ctx.fillStyle = '#7dd3fc';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, mx, my);
+          }
+        }
+      }
+
+      // رقم القطعة
+      if (state.showLabels && p.bbox) {
+        const c = worldToScreen((p.bbox.minX + p.bbox.maxX) / 2, (p.bbox.minY + p.bbox.maxY) / 2);
+        const bw = (p.bbox.maxX - p.bbox.minX) * state.cam.zoom;
+        if (bw > 24) {
+          ctx.font = '700 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = isOv ? '#fecaca' : (isOpen ? '#fed7aa' : 'rgba(241, 245, 249, 0.88)');
+          ctx.fillText(p.name, c.x, c.y);
+        }
+      }
+    }
+
+    // خط أقل مسافة (Min Gap) إن تم الفحص
+    if (state.analysisState === 'done' && state.minGapGlobal && state.minGapGlobal.p1 && state.minGapGlobal.p2) {
+      const g1 = worldToScreen(state.minGapGlobal.p1.x, state.minGapGlobal.p1.y);
+      const g2 = worldToScreen(state.minGapGlobal.p2.x, state.minGapGlobal.p2.y);
+      ctx.save();
+      ctx.setLineDash([5, 3]);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(g1.x, g1.y);
+      ctx.lineTo(g2.x, g2.y);
+      ctx.stroke();
+      ctx.restore();
+
+      const lbl = `Gap: ${fmtExactMM(state.minGapGlobal.distMM)}`;
+      const mx = (g1.x + g2.x) / 2;
+      const my = (g1.y + g2.y) / 2;
+      ctx.font = '700 11px sans-serif';
+      const tw = ctx.measureText(lbl).width + 10;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+      ctx.fillRect(mx - tw / 2, my - 10, tw, 20);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.strokeRect(mx - tw / 2, my - 10, tw, 20);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lbl, mx, my);
+    }
+
+    // علامات التداخل
+    if (state.analysisState === 'done' && state.overlaps.length > 0) {
+      for (const ov of state.overlaps) {
+        const sp = worldToScreen(ov.center.x, ov.center.y);
+        if (ov.p1 && ov.p2) {
+          const d1 = worldToScreen(ov.p1.x, ov.p1.y);
+          const d2 = worldToScreen(ov.p2.x, ov.p2.y);
+          ctx.save();
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(d1.x, d1.y);
+          ctx.lineTo(d2.x, d2.y);
+          ctx.stroke();
+          ctx.fillStyle = '#ef4444';
+          for (const dp of [d1, d2]) {
+            ctx.beginPath();
+            ctx.arc(dp.x, dp.y, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+          const olbl = `Overlap: ${ov.approx ? '~' : ''}${fmtExactMM(ov.depthMM)}`;
+          ctx.font = '700 11px sans-serif';
+          const otw = ctx.measureText(olbl).width + 10;
+          const oy = sp.y - 24;
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+          ctx.fillRect(sp.x - otw / 2, oy - 10, otw, 20);
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(sp.x - otw / 2, oy - 10, otw, 20);
+          ctx.fillStyle = '#fca5a5';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(olbl, sp.x, oy);
+        }
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 12, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.32)';
+        ctx.fill();
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.font = '700 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#fef08a';
+        ctx.fillText('⚠', sp.x, sp.y + 0.5);
+      }
+    }
+
+    // نقطة الجذب (Snap)
+    if (state.measureMode && state.snapTarget) {
+      const sp = worldToScreen(state.snapTarget.x, state.snapTarget.y);
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, 7, 0, Math.PI * 2);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // رسم القياس
+    if (state.measurePts.length >= 1) {
+      const p0 = worldToScreen(state.measurePts[0].x, state.measurePts[0].y);
+      ctx.beginPath();
+      ctx.arc(p0.x, p0.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fill();
+    }
+    if (state.measurePts.length === 2) {
+      const [a, b] = state.measurePts;
+      const p0 = worldToScreen(a.x, a.y);
+      const p1 = worldToScreen(b.x, b.y);
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(p1.x, p1.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fill();
+
+      const distMM = Math.hypot(rawToMM(b.x - a.x, 'x'), rawToMM(b.y - a.y, 'y'));
+      const label = fmtMM(distMM);
+      const mx = (p0.x + p1.x) / 2;
+      const my = (p0.y + p1.y) / 2;
+      ctx.font = '700 12px sans-serif';
+      const tw = ctx.measureText(label).width + 14;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+      ctx.fillRect(mx - tw / 2, my - 12, tw, 24);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(mx - tw / 2, my - 12, tw, 24);
+      ctx.fillStyle = '#fbbf24';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, mx, my);
+    }
+  }
+
+  function updateMeasureBanner() {
+    if (state.measurePts.length === 2) {
+      const [a, b] = state.measurePts;
+      const dxMM = Math.abs(rawToMM(b.x - a.x, 'x'));
+      const dyMM = Math.abs(rawToMM(b.y - a.y, 'y'));
+      const distMM = Math.hypot(dxMM, dyMM);
+      measureVals.innerHTML =
+        `<span>${t('distLbl')}: <b>${fmtMM(distMM)}</b></span>` +
+        `<span>ΔX: <b>${fmtMM(dxMM)}</b></span>` +
+        `<span>ΔY: <b>${fmtMM(dyMM)}</b></span>`;
+      measureBanner.classList.add('show');
+    } else if (state.measureMode && state.measurePts.length === 1) {
+      measureVals.innerHTML = `<span>${t('pt1Hint')}</span>`;
+      measureBanner.classList.add('show');
+    } else {
+      measureBanner.classList.remove('show');
+    }
+  }
+
+  function findSnap(sx, sy) {
+    if (!state.snapEnabled) return null;
+    let best = null;
+    let bestDist = 18;
+    for (const v of state.allVertices) {
+      const sp = worldToScreen(v.x, v.y);
+      const d = Math.hypot(sp.x - sx, sp.y - sy);
+      if (d < bestDist) {
+        bestDist = d;
+        best = v;
+      }
+    }
+    return best;
+  }
+
+  function handleTap(sx, sy) {
+    if (state.measureMode) {
+      const snap = findSnap(sx, sy);
+      const pt = snap ? { x: snap.x, y: snap.y } : screenToWorld(sx, sy);
+      if (state.measurePts.length >= 2) state.measurePts = [];
+      state.measurePts.push(pt);
+      updateMeasureBanner();
+      scheduleDraw();
+      return;
+    }
+
+    const w = screenToWorld(sx, sy);
+    let found = null;
+    for (let i = state.pieces.length - 1; i >= 0; i--) {
+      const p = state.pieces[i];
+      if (p.bbox && w.x >= p.bbox.minX && w.x <= p.bbox.maxX && w.y >= p.bbox.minY && w.y <= p.bbox.maxY) {
+        found = p;
+        break;
+      }
+    }
+    if (found) {
+      state.selectedPieceId = found.id;
+      const pw = found.bbox.maxX - found.bbox.minX;
+      const ph = found.bbox.maxY - found.bbox.minY;
+      pieceChipText.textContent = `${found.name} (${fmtRaw(pw, 'x')} × ${fmtRaw(ph, 'y')})`;
+      pieceChip.style.display = 'inline-flex';
+    } else {
+      state.selectedPieceId = null;
+      pieceChip.style.display = 'none';
+    }
+    scheduleDraw();
+  }
+
+  // ===== تفاعلات الماوس واللمس =====
+  let dragging = false;
+  let moved = false;
+  let lastX = 0, lastY = 0;
+  let pinchDist = 0;
+
+  canvas.addEventListener('mousedown', (e) => {
+    dragging = true;
+    moved = false;
+    lastX = e.clientX;
+    lastY = e.clientY;
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+
+    if (dragging) {
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      if (Math.hypot(dx, dy) > 3) moved = true;
+      state.cam.x -= dx / state.cam.zoom;
+      state.cam.y -= dy / state.cam.zoom;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      scheduleDraw();
+    } else if (state.measureMode) {
+      state.snapTarget = findSnap(sx, sy);
+      scheduleDraw();
+    }
+  });
+
+  window.addEventListener('mouseup', (e) => {
+    if (!dragging) return;
+    dragging = false;
+    if (!moved) {
+      const rect = canvas.getBoundingClientRect();
+      handleTap(e.clientX - rect.left, e.clientY - rect.top);
+    }
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const before = screenToWorld(sx, sy);
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
+    state.cam.zoom = Math.max(0.0005, Math.min(100, state.cam.zoom * factor));
+    const after = screenToWorld(sx, sy);
+    const mb = applyMirror(before.x, before.y);
+    const ma = applyMirror(after.x, after.y);
+    state.cam.x += mb.x - ma.x;
+    state.cam.y += state.flipY ? -(mb.y - ma.y) : (mb.y - ma.y);
+    scheduleDraw();
+  }, { passive: false });
+
+  canvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1) {
+      dragging = true;
+      moved = false;
+      lastX = e.touches[0].clientX;
+      lastY = e.touches[0].clientY;
+    } else if (e.touches.length === 2) {
+      dragging = false;
+      pinchDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (e.touches.length === 1 && dragging) {
+      const x = e.touches[0].clientX;
+      const y = e.touches[0].clientY;
+      const dx = x - lastX;
+      const dy = y - lastY;
+      if (Math.hypot(dx, dy) > 4) moved = true;
+      state.cam.x -= dx / state.cam.zoom;
+      state.cam.y -= dy / state.cam.zoom;
+      lastX = x;
+      lastY = y;
+      scheduleDraw();
+    } else if (e.touches.length === 2 && pinchDist > 0) {
+      const d = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      const factor = d / pinchDist;
+      const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      const my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      const rect = canvas.getBoundingClientRect();
+      const before = screenToWorld(mx - rect.left, my - rect.top);
+      state.cam.zoom = Math.max(0.0005, Math.min(100, state.cam.zoom * factor));
+      const after = screenToWorld(mx - rect.left, my - rect.top);
+      const mb = applyMirror(before.x, before.y);
+      const ma = applyMirror(after.x, after.y);
+      state.cam.x += mb.x - ma.x;
+      state.cam.y += state.flipY ? -(mb.y - ma.y) : (mb.y - ma.y);
+      pinchDist = d;
+      scheduleDraw();
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', (e) => {
+    if (e.touches.length === 0) {
+      if (dragging && !moved) {
+        const rect = canvas.getBoundingClientRect();
+        handleTap(lastX - rect.left, lastY - rect.top);
+      }
+      dragging = false;
+      pinchDist = 0;
+    }
+  });
+
+  // ===== فتح التقارير =====
+  function renderOverlapModal() {
+    const stats = document.getElementById('gapOverlapStats');
+    const minGapStr = state.minGapGlobal
+      ? `${fmtExactMM(state.minGapGlobal.distMM)} (${state.minGapGlobal.aName} ↔ ${state.minGapGlobal.bName})`
+      : '—';
+    const maxOvStr = state.maxOverlapGlobal
+      ? `${fmtExactMM(state.maxOverlapGlobal.depthMM)} (${state.maxOverlapGlobal.aName} ↔ ${state.maxOverlapGlobal.bName})`
+      : '0.00 mm';
+
+    stats.innerHTML = `
+      <div class="stat-card" style="border-color:rgba(56,189,248,0.5);">
+        <span>${t('minGapLbl')}</span>
+        <b style="color:#7dd3fc;">${minGapStr}</b>
+      </div>
+      <div class="stat-card" style="border-color:rgba(239,68,68,0.5);">
+        <span>${t('maxOverlapLbl')}</span>
+        <b style="color:#fca5a5;">${maxOvStr}</b>
+      </div>
+    `;
+
+    const ovSec = document.getElementById('overlapSectionTitle');
+    const ovList = document.getElementById('overlapList');
+    if (state.overlaps.length === 0) {
+      ovSec.textContent = t('noOverlapMsg');
+      ovList.innerHTML = '';
+    } else {
+      ovSec.textContent = `${t('overlapSecTitle')} (${state.overlaps.length})`;
+      ovList.innerHTML = state.overlaps.map((ov, idx) => `
+        <div class="list-item danger" data-ov="${idx}">
+          <div>
+            <strong>⚠ ${ov.aName} ↔ ${ov.bName}</strong>
+            <div style="font-size:11px;color:var(--muted);">Max Depth: ${ov.approx ? '~' : ''}${fmtExactMM(ov.depthMM)} • ${ov.inName} ⟶ ${ov.intoName}${ov.approx ? ' • (قطعة مفتوحة — تقريبي)' : ''}</div>
+          </div>
+          <span class="btn" style="padding:4px 8px;font-size:11px;">${t('zoomBtn')}</span>
+        </div>
+      `).join('');
+      ovList.querySelectorAll('[data-ov]').forEach(el => {
+        el.onclick = () => {
+          const ov = state.overlaps[parseInt(el.dataset.ov, 10)];
+          document.getElementById('overlapModal').classList.remove('show');
+          focusOnPoint(ov.center.x, ov.center.y);
+        };
+      });
+    }
+
+    document.getElementById('gapSectionTitle').textContent = t('gapSecTitle');
+    const gapList = document.getElementById('gapList');
+    gapList.innerHTML = state.pieceMinGaps.map((g, idx) => `
+      <div class="list-item" data-gap="${idx}">
+        <div>
+          <strong>${g.name} ↔ ${g.neighbor}</strong>
+          <div style="font-size:11px;color:#7dd3fc;">Gap: ${fmtExactMM(g.distMM)}</div>
+        </div>
+        <span class="btn" style="padding:4px 8px;font-size:11px;">${t('zoomBtn')}</span>
+      </div>
+    `).join('');
+    gapList.querySelectorAll('[data-gap]').forEach(el => {
+      el.onclick = () => {
+        const g = state.pieceMinGaps[parseInt(el.dataset.gap, 10)];
+        document.getElementById('overlapModal').classList.remove('show');
+        if (g.center) focusOnPoint(g.center.x, g.center.y);
+      };
+    });
+  }
+
+  function openGapOverlapModal() {
+    if (state.analysisState === 'running') return;
+    if (state.analysisState === 'done') {
+      // الضغط على فحص بعد ما الفحص اتعمل = إلغاء الفحص
+      clearAnalysis();
+    } else {
+      runGapOverlapAnalysis(() => {
+        renderOverlapModal();
+        document.getElementById('overlapModal').classList.add('show');
+      });
+    }
+  }
+
+  function openPiecesModal() {
+    const openPieces = state.pieces.filter(p => !p.isClosed);
+    const closedPieces = state.pieces.filter(p => p.isClosed);
+    document.getElementById('piecesModalStats').innerHTML = `
+      <div class="stat-card" style="border-color:rgba(34,197,94,0.5);">
+        <span>${t('closedLbl')}</span>
+        <b style="color:#86efac;">${closedPieces.length}</b>
+      </div>
+      <div class="stat-card" style="border-color:rgba(249,115,22,0.6);">
+        <span>${t('openLbl')}</span>
+        <b style="color:#fdba74;">${openPieces.length}</b>
+      </div>
+    `;
+    const list = document.getElementById('piecesModalList');
+    const ordered = [...openPieces, ...closedPieces];
+    list.innerHTML = ordered.map(p => {
+      const cls = p.isClosed ? 'closed' : 'open';
+      const st = p.isClosed ? t('statusClosed') : t('statusOpen');
+      return `
+        <div class="list-item ${cls}" data-pid="${p.id}">
+          <div>
+            <strong>${p.name} — ${st}</strong>
+            <div style="font-size:11px;color:var(--muted);">Notches: ${p.notches.length}</div>
+          </div>
+          <span class="btn" style="padding:4px 8px;font-size:11px;">${t('zoomBtn')}</span>
+        </div>
+      `;
+    }).join('');
+    list.querySelectorAll('[data-pid]').forEach(el => {
+      el.onclick = () => {
+        const pid = parseInt(el.dataset.pid, 10);
+        const p = state.pieces.find(x => x.id === pid);
+        if (p && p.bbox) {
+          document.getElementById('piecesModal').classList.remove('show');
+          state.selectedPieceId = p.id;
+          focusOnPoint((p.bbox.minX + p.bbox.maxX) / 2, (p.bbox.minY + p.bbox.maxY) / 2);
+          updateUIStats();
+        }
+      };
+    });
+    document.getElementById('piecesModal').classList.add('show');
+  }
+
+  // ===== تصدير تقرير PDF احترافي مع حقوق Eng Ibrahim Youssef =====
+  function exportPdfReport() {
+    if (!state.pieces.length || !state.bbox) {
+      showToast(t('toastInvalid'));
+      return;
+    }
+
+    const dir = (I18N[state.lang] || I18N.ar).dir;
+    const nowStr = new Date().toLocaleString(state.lang === 'zh-CN' ? 'zh-CN' : (state.lang === 'en' ? 'en-US' : 'ar-EG'));
+    const w = state.bbox.maxX - state.bbox.minX;
+    const h = state.bbox.maxY - state.bbox.minY;
+    const sx = (state.scaleX * 100).toFixed(1).replace(/\.0$/, '');
+    const sy = (state.scaleY * 100).toFixed(1).replace(/\.0$/, '');
+    const mirrorTxt = (state.mirrorX && state.mirrorY) ? 'X + Y' : (state.mirrorX ? 'X' : 'None');
+    const openCount = state.pieces.filter(p => !p.isClosed).length;
+    const closedCount = state.pieces.length - openCount;
+    const notchCount = state.pieces.reduce((s, p) => s + p.notches.length, 0);
+
+    let overlapSummaryHtml = '';
+    if (state.analysisState === 'done') {
+      const minGapStr = state.minGapGlobal
+        ? `${fmtExactMM(state.minGapGlobal.distMM)} (${state.minGapGlobal.aName} ↔ ${state.minGapGlobal.bName})`
+        : '—';
+      const maxOvStr = state.maxOverlapGlobal
+        ? `${fmtExactMM(state.maxOverlapGlobal.depthMM)} (${state.maxOverlapGlobal.aName} ↔ ${state.maxOverlapGlobal.bName})`
+        : '0.00 mm';
+      overlapSummaryHtml = `
+        <div class="stat"><strong>${t('minGapLbl')}:</strong> ${minGapStr}</div>
+        <div class="stat"><strong>${t('maxOverlapLbl')}:</strong> ${maxOvStr}</div>
+        <div class="stat"><strong>${t('overlapFound')}:</strong> ${state.overlaps.length}</div>
+      `;
+    } else {
+      overlapSummaryHtml = `<div class="stat"><strong>${t('pdfOverlapStatus')}:</strong> ${t('pdfNotRun')}</div>`;
+    }
+
+    let imgData = '';
+    try {
+      draw();
+      imgData = canvas.toDataURL('image/png');
+    } catch (e) {}
+
+    const rowsHtml = state.pieces.map(p => {
+      const pw = p.bbox.maxX - p.bbox.minX;
+      const ph = p.bbox.maxY - p.bbox.minY;
+      const statusTxt = p.isClosed ? t('statusClosed') : t('statusOpen');
+      const statusCls = p.isClosed ? 'ok' : 'open';
+      return `
+        <tr>
+          <td><strong>${p.name}</strong></td>
+          <td><span class="pill ${statusCls}">${statusTxt}</span></td>
+          <td>${fmtRaw(pw, 'x')} × ${fmtRaw(ph, 'y')}</td>
+          <td>${p.notches.length}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const win = window.open('', '_blank');
+    if (!win) {
+      showToast('Please allow pop-ups to generate PDF');
+      return;
+    }
+
+    win.document.write(`<!DOCTYPE html>
+<html lang="${state.lang}" dir="${dir}">
+<head>
+<meta charset="UTF-8">
+<title>${t('pdfTitle')} - ${state.fileName}</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Arial, sans-serif; color: #0f172a; margin: 24px; background: #fff; }
+  .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px; }
+  .header h1 { margin: 0 0 6px; font-size: 20px; }
+  .header .sub { font-size: 12px; color: #475569; }
+  .rights-top { font-size: 12px; font-weight: 700; color: #0369a1; background: #e0f2fe; padding: 6px 12px; border-radius: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+  .stat { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; font-size: 12px; background: #f8fafc; }
+  .preview { border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; margin-bottom: 16px; background: #0f172a; text-align: center; }
+  .preview img { max-width: 100%; max-height: 360px; display: block; margin: 0 auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 20px; }
+  th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: ${dir === 'rtl' ? 'right' : 'left'}; }
+  th { background: #f1f5f9; font-weight: 700; }
+  .pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .pill.ok { background: #dcfce7; color: #166534; }
+  .pill.open { background: #ffedd5; color: #9a3412; }
+  .footer { margin-top: 24px; padding-top: 12px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; font-size: 12px; color: #334155; }
+  .print-btn { background: #0284c7; color: #fff; border: none; padding: 10px 18px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; margin-bottom: 14px; }
+  @media print { .print-btn { display: none; } body { margin: 12px; } }
+</style>
+</head>
+<body>
+  <button class="print-btn" onclick="window.print()">${t('pdfPrintBtn')}</button>
+  <div class="header">
+    <div>
+      <h1>${t('pdfTitle')}</h1>
+      <div class="sub">${t('pdfFile')}: <strong>${state.fileName}</strong> • ${t('pdfDate')}: ${nowStr}</div>
+    </div>
+    <div class="rights-top">Eng Ibrahim Youssef</div>
+  </div>
+  <div class="grid">
+    <div class="stat"><strong>${t('pdfDims')}:</strong> ${fmtRaw(w, 'x')} × ${fmtRaw(h, 'y')}</div>
+    <div class="stat"><strong>${t('pdfScale')}:</strong> ${sx}% × ${sy}%</div>
+    <div class="stat"><strong>${t('pdfMirror')}:</strong> ${mirrorTxt}</div>
+    <div class="stat"><strong>${t('pdfTotalPieces')}:</strong> ${state.pieces.length} (${t('closedLbl')}: ${closedCount} • ${t('openLbl')}: ${openCount})</div>
+    <div class="stat"><strong>${t('pdfNotches')}:</strong> ${notchCount}</div>
+    ${overlapSummaryHtml}
+  </div>
+  ${imgData ? `<div class="preview"><img src="${imgData}" alt="Marker Preview"></div>` : ''}
+  <table>
+    <thead>
+      <tr>
+        <th>${t('pdfTablePiece')}</th>
+        <th>${t('pdfTableStatus')}</th>
+        <th>${t('pdfTableSize')}</th>
+        <th>${t('pdfTableNotches')}</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <div class="footer">
+    <span>${t('pdfRights')}</span>
+    <span>${nowStr}</span>
+  </div>
+</body>
+</html>`);
+    win.document.close();
+  }
+
+  // ===== ربط الأحداث =====
+  fileInput.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => loadCutText(ev.target.result || '', file.name);
+    reader.onerror = () => showToast(t('toastInvalid'));
+    reader.readAsText(file);
+    fileInput.value = '';
+  });
+
+  document.getElementById('btnFit').onclick = fitToScreen;
+  document.getElementById('btnExportPdf').onclick = exportPdfReport;
+  document.getElementById('btnZoomIn').onclick = () => { state.cam.zoom = Math.min(100, state.cam.zoom * 1.25); scheduleDraw(); };
+  document.getElementById('btnZoomOut').onclick = () => { state.cam.zoom = Math.max(0.0005, state.cam.zoom * 0.8); scheduleDraw(); };
+  document.getElementById('btnClearMeasure').onclick = () => { state.measurePts = []; updateMeasureBanner(); scheduleDraw(); };
+
+  document.getElementById('toolMeasure').onclick = () => {
+    state.measureMode = !state.measureMode;
+    document.getElementById('toolMeasure').classList.toggle('measure-on', state.measureMode);
+    modeChip.style.display = state.measureMode ? 'inline-flex' : 'none';
+    if (!state.measureMode) state.snapTarget = null;
+    updateMeasureBanner();
+    scheduleDraw();
+  };
+
+  document.getElementById('toolNotches').onclick = () => {
+    state.showNotchDims = !state.showNotchDims;
+    document.getElementById('toolNotches').classList.toggle('active', state.showNotchDims);
+    document.getElementById('showNotchDimsCheck').checked = state.showNotchDims;
+    showToast(state.showNotchDims ? t('toastNotchOn') : t('toastNotchOff'));
+    scheduleDraw();
+  };
+
+  document.getElementById('toolOverlap').onclick = openGapOverlapModal;
+  overlapChip.onclick = openGapOverlapModal;
+  document.getElementById('btnRerunAnalysis').onclick = () => runGapOverlapAnalysis(renderOverlapModal);
+  document.getElementById('piecesStatusChip').onclick = openPiecesModal;
+
+  document.getElementById('toolBBox').onclick = () => {
+    state.showBBox = !state.showBBox;
+    document.getElementById('toolBBox').classList.toggle('active', state.showBBox);
+    updateUIStats();
+    scheduleDraw();
+  };
+
+  document.getElementById('toolGrid').onclick = () => {
+    state.showGrid = !state.showGrid;
+    document.getElementById('toolGrid').classList.toggle('active', state.showGrid);
+    scheduleDraw();
+  };
+
+  document.getElementById('toolLabels').onclick = () => {
+    state.showLabels = !state.showLabels;
+    document.getElementById('toolLabels').classList.toggle('active', state.showLabels);
+    scheduleDraw();
+  };
+
+  document.getElementById('toolSettings').onclick = () => {
+    document.getElementById('displayUnitSelect').value = state.displayUnit;
+    document.getElementById('sourceUnitSelect').value = state.sourceUnit;
+    document.getElementById('scaleXInput').value = (state.scaleX * 100).toFixed(1).replace(/\.0$/, '');
+    document.getElementById('scaleYInput').value = (state.scaleY * 100).toFixed(1).replace(/\.0$/, '');
+    document.getElementById('lockRatioCheck').checked = state.lockRatio;
+    document.getElementById('showNotchDimsCheck').checked = state.showNotchDims;
+    document.getElementById('snapCheck').checked = state.snapEnabled;
+    document.getElementById('flipYCheck').checked = state.flipY;
+    updateUIStats();
+    document.getElementById('settingsModal').classList.add('show');
+  };
+
+  document.querySelectorAll('[data-close]').forEach(btn => {
+    btn.onclick = () => document.getElementById(btn.dataset.close).classList.remove('show');
+  });
+  document.querySelectorAll('.modal-backdrop').forEach(bg => {
+    bg.addEventListener('click', (e) => {
+      if (e.target === bg) bg.classList.remove('show');
+    });
+  });
+
+  function setLanguage(lang) {
+    if (!I18N[lang]) return;
+    state.lang = lang;
+    savePrefs();
+    applyLanguage();
+  }
+  document.getElementById('langSelectTop').onchange = (e) => setLanguage(e.target.value);
+  document.getElementById('langSelectModal').onchange = (e) => setLanguage(e.target.value);
+
+  document.getElementById('btnMirrorX').onclick = () => {
+    state.mirrorX = true;
+    state.mirrorY = false;
+    updateUIStats();
+    scheduleDraw();
+    showToast(t('toastMirrorX'));
+  };
+  document.getElementById('btnMirrorXY').onclick = () => {
+    state.mirrorX = true;
+    state.mirrorY = true;
+    updateUIStats();
+    scheduleDraw();
+    showToast(t('toastMirrorXY'));
+  };
+  document.getElementById('btnMirrorReset').onclick = () => {
+    state.mirrorX = false;
+    state.mirrorY = false;
+    updateUIStats();
+    scheduleDraw();
+    showToast(t('toastMirrorReset'));
+  };
+
+  document.getElementById('displayUnitSelect').onchange = (e) => {
+    state.displayUnit = e.target.value;
+    savePrefs();
+    updateUIStats();
+    updateMeasureBanner();
+    scheduleDraw();
+  };
+
+  document.getElementById('sourceUnitSelect').onchange = (e) => {
+    state.sourceUnit = e.target.value;
+    savePrefs();
+    markAnalysisDirty();
+    updateUIStats();
+    updateMeasureBanner();
+    scheduleDraw();
+  };
+
+  function applyScale(sxPct, syPct) {
+    state.scaleX = Math.max(0.01, Math.min(10, sxPct / 100));
+    state.scaleY = Math.max(0.01, Math.min(10, syPct / 100));
+    document.getElementById('scaleXInput').value = (state.scaleX * 100).toFixed(1).replace(/\.0$/, '');
+    document.getElementById('scaleYInput').value = (state.scaleY * 100).toFixed(1).replace(/\.0$/, '');
+    savePrefs();
+    markAnalysisDirty();
+    updateUIStats();
+    updateMeasureBanner();
+    scheduleDraw();
+  }
+
+  document.getElementById('lockRatioCheck').onchange = (e) => { state.lockRatio = e.target.checked; savePrefs(); };
+  document.getElementById('scaleXInput').oninput = (e) => {
+    const v = parseFloat(e.target.value);
+    if (Number.isFinite(v) && v > 0) applyScale(v, state.lockRatio ? v : state.scaleY * 100);
+  };
+  document.getElementById('scaleYInput').oninput = (e) => {
+    const v = parseFloat(e.target.value);
+    if (Number.isFinite(v) && v > 0) applyScale(state.lockRatio ? v : state.scaleX * 100, v);
+  };
+  document.querySelectorAll('[data-scale]').forEach(btn => {
+    btn.onclick = () => { const v = parseFloat(btn.dataset.scale); applyScale(v, v); };
+  });
+
+  document.getElementById('showNotchDimsCheck').onchange = (e) => {
+    state.showNotchDims = e.target.checked;
+    document.getElementById('toolNotches').classList.toggle('active', state.showNotchDims);
+    scheduleDraw();
+  };
+
+  document.getElementById('snapCheck').onchange = (e) => { state.snapEnabled = e.target.checked; savePrefs(); };
+  document.getElementById('flipYCheck').onchange = (e) => { state.flipY = e.target.checked; savePrefs(); fitToScreen(); };
+
+  window.addEventListener('resize', resizeCanvas);
+  window.onload = () => {
+    resizeCanvas();
+    loadCutText(SAMPLE_CUT, 'SAMPLE-MARKER-CUT');
+    applyLanguage();
+  };
+})();
+</script>
+<script>
+// ===== PWA: تسجيل الـ Service Worker وزرار التثبيت =====
+(function () {
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function (e) { console.warn('SW failed', e); });
+    });
+  }
+  var deferred = null;
+  var btn = document.getElementById('btnInstall');
+  var isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferred = e;
+    if (btn && !isStandalone) btn.style.display = '';
+  });
+  if (btn) {
+    btn.onclick = function () {
+      if (!deferred) return;
+      deferred.prompt();
+      deferred.userChoice.finally(function () { deferred = null; btn.style.display = 'none'; });
+    };
+  }
+  window.addEventListener('appinstalled', function () {
+    deferred = null;
+    if (btn) btn.style.display = 'none';
+  });
+})();
+</script>
+</body>
+</html>
