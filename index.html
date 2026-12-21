@@ -1199,6 +1199,13 @@
   }
 
   // ===== محلل ملفات .CUT =====
+  // رمز إحداثيات صارم: X..Y.. مع لاحقة اختيارية مثل M31 (موضع الاسم) — أي نص تاني بيتجاهل
+  function parseCoordTok(tok) {
+    const m = String(tok).match(/^(X(-?\d+(?:\.\d+)?))?(Y(-?\d+(?:\.\d+)?))?(M\d+)?$/i);
+    if (!m || (!m[1] && !m[3])) return null;
+    return { xm: m[1] ? [null, m[2]] : null, ym: m[3] ? [null, m[4]] : null, suf: m[5] || '' };
+  }
+
   function parseCut(text) {
     const tokens = String(text || '')
       .replace(/\r?\n/g, '*')
@@ -1270,8 +1277,8 @@
         ensurePiece();
         inNotch = false;
         notchStart = null;
+        if (!knifeDown || !currentSeg) currentSeg = [{ x: lastX, y: lastY }];
         knifeDown = true;
-        currentSeg = [{ x: lastX, y: lastY }];
         continue;
       }
 
@@ -1292,8 +1299,8 @@
         continue;
       }
 
-      const xm = tok.match(/X(-?\d+(?:\.\d+)?)/i);
-      const ym = tok.match(/Y(-?\d+(?:\.\d+)?)/i);
+      const ct = parseCoordTok(tok) || {};
+      const xm = ct.xm, ym = ct.ym;
       if (xm || ym) {
         const nx = xm ? parseFloat(xm[1]) : lastX;
         const ny = ym ? parseFloat(ym[1]) : lastY;
